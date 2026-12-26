@@ -24,7 +24,7 @@ from app.commerce import CommerceError, CommerceService
 from app.config import settings
 from app.db import get_db
 from app.main import create_app
-from app.models import Dish, Order, OrderConfirmation, Restaurant, UserProfile
+from app.models import DeliveryAddress, Dish, Order, OrderConfirmation, Restaurant, UserProfile
 from app.seed import seed_database
 
 
@@ -254,6 +254,215 @@ def test_cart_guards_policy_caveats_and_server_pricing(commerce_env: dict[str, o
         other_view = CommerceService(db).view_cart(uid_other, _get_profile(db, uid_other))
         assert other_view["items"] == []
         assert other_view["total_amount"] == "0.00"
+
+
+def test_order_history_is_scoped_paginated_and_immutable(commerce_env: dict[str, object]) -> None:
+    sm: sessionmaker[Session] = commerce_env["sm"]  # type: ignore[assignment]
+    client: TestClient = commerce_env["client"]  # type: ignore[assignment]
+
+    def register(email: str) -> tuple[str, UUID, TestClient]:
+        tc = TestClient(client.app)
+        reg = tc.post(
+            "/api/auth/register",
+            headers={"Origin": "http://localhost:5180"},
+            json={
+                "email": email,
+                "password": "StrongPassword!123",
+                "diet": "nonveg",
+                "allergens": [],
+                "city": "Bengaluru",
+                "budget": 5000,
+            },
+        )
+        assert reg.status_code == 201
+        uid = UUID(reg.json()["user_id"])
+        token = reg.json()["mcp_token"]
+        address = tc.post(
+            "/api/addresses",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "label": "Home",
+                "address_line": "100 MG Road",
+                "city": "Bengaluru",
+                "lat": 12.9716,
+                "lng": 77.5946,
+                "is_default": True,
+            },
+        )
+        assert address.status_code == 201
+        return token, uid, tc
+
+    _, uid_a, client_a = register("history-a@example.com")
+    _, uid_b, client_b = register("history-b@example.com")
+    dish = _find_dish(sm, open_rest=True, veg_type="veg", min_price=100)
+
+    def place(uid: UUID, key: str) -> str:
+        with sm.begin() as db:
+            svc = CommerceService(db)
+            profile = _get_profile(db, uid)
+            svc.add_to_cart(uid, profile, dish.id, 2)
+            preview = svc.preview_order(uid, profile)
+            placed = svc.place_order(uid, profile, preview["confirmation_token"], key)
+            return placed["order_id"]
+
+    order_a1 = place(uid_a, "history-a-1")
+    order_a2 = place(uid_a, "history-a-2")
+    order_b = place(uid_b, "history-b-1")
+
+    page_a = client_a.get("/api/orders?limit=1&offset=0")
+    assert page_a.status_code == 200
+    body_a = page_a.json()
+    assert body_a["pagination"]["limit"] == 1
+    assert body_a["pagination"]["total"] == 2
+    assert len(body_a["orders"]) == 1
+    assert all(order["restaurant_name"] for order in body_a["orders"])
+    assert all(order["address"] for order in body_a["orders"])
+    assert all(order["items"] for order in body_a["orders"])
+    assert all("confirmation_token" not in order for order in body_a["orders"])
+
+    page_b = client_b.get("/api/orders?limit=100&offset=0")
+    assert page_b.status_code == 200
+    ids_b = {order["order_id"] for order in page_b.json()["orders"]}
+    assert ids_b == {order_b}
+    assert order_a1 not in ids_b
+    assert order_a2 not in ids_b
+
+    detail = client_b.get(f"/api/orders/{order_b}")
+    assert detail.status_code == 200
+    assert detail.json()["order_id"] == order_b
+    denied = client_a.get(f"/api/orders/{order_b}")
+    assert denied.status_code == 404
+
+    unauthenticated = client.get("/api/orders")
+    assert unauthenticated.status_code == 403
+
+
+def test_order_history_delivered_cancelled_isolation_pagination_and_snapshots(
+    commerce_env: dict[str, object],
+) -> None:
+    sm: sessionmaker[Session] = commerce_env["sm"]  # type: ignore[assignment]
+    client: TestClient = commerce_env["client"]  # type: ignore[assignment]
+
+    def register(email: str) -> tuple[UUID, TestClient]:
+        tc = TestClient(client.app)
+        reg = tc.post(
+            "/api/auth/register",
+            headers={"Origin": "http://localhost:5180"},
+            json={
+                "email": email,
+                "password": "StrongPassword!123",
+                "diet": "veg",
+                "allergens": [],
+                "city": "Bengaluru",
+                "budget": 5000,
+            },
+        )
+        assert reg.status_code == 201
+        uid = UUID(reg.json()["user_id"])
+        token = reg.json()["mcp_token"]
+        address = tc.post(
+            "/api/addresses",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "label": "Snapshot Home",
+                "address_line": "Original historical address",
+                "city": "Bengaluru",
+                "lat": 12.9716,
+                "lng": 77.5946,
+                "is_default": True,
+            },
+        )
+        assert address.status_code == 201
+        return uid, tc
+
+    uid_a, client_a = register("history-status-a@example.com")
+    uid_b, client_b = register("history-status-b@example.com")
+    dish = _find_dish(sm, open_rest=True, veg_type="veg", empty_allergens=True)
+
+    def place(uid: UUID, key: str, quantity: int) -> str:
+        with sm.begin() as db:
+            svc = CommerceService(db)
+            profile = _get_profile(db, uid)
+            svc.add_to_cart(uid, profile, dish.id, quantity)
+            preview = svc.preview_order(uid, profile)
+            return svc.place_order(uid, profile, preview["confirmation_token"], key)["order_id"]
+
+    active_id = place(uid_a, "history-status-active", 1)
+    cancelled_id = place(uid_a, "history-status-cancelled", 2)
+    with sm.begin() as db:
+        CommerceService(db).cancel_order(uid_a, UUID(cancelled_id), "Verification cancellation")
+
+    delivered_id = place(uid_a, "history-status-delivered", 3)
+    with sm.begin() as db:
+        svc = CommerceService(db)
+        for _ in range(4):
+            svc.advance_order_status(uid_a, UUID(delivered_id), "Verification lifecycle")
+
+    user_b_id = place(uid_b, "history-status-user-b", 1)
+
+    page = client_a.get("/api/orders?limit=1&offset=0")
+    assert page.status_code == 200
+    assert page.json()["pagination"]["total"] == 3
+    assert page.json()["pagination"]["count"] == 1
+    assert page.json()["pagination"]["has_more"] is True
+
+    all_a = client_a.get("/api/orders?limit=100&offset=0")
+    assert all_a.status_code == 200
+    ids_a = {order["order_id"] for order in all_a.json()["orders"]}
+    statuses_a = {order["order_id"]: order["status"] for order in all_a.json()["orders"]}
+    assert ids_a == {active_id, cancelled_id, delivered_id}
+    assert statuses_a[active_id] == "PLACED"
+    assert statuses_a[cancelled_id] == "CANCELLED"
+    assert statuses_a[delivered_id] == "DELIVERED"
+    assert user_b_id not in ids_a
+
+    all_b = client_b.get("/api/orders?limit=100&offset=0")
+    assert all_b.status_code == 200
+    assert {order["order_id"] for order in all_b.json()["orders"]} == {user_b_id}
+
+    assert client_a.get(f"/api/orders/{user_b_id}").status_code == 404
+    assert client_b.get(f"/api/orders/{active_id}").status_code == 404
+
+    delivered = client_a.get(f"/api/orders/{delivered_id}")
+    assert delivered.status_code == 200
+    delivered_body = delivered.json()
+    assert delivered_body["status"] == "DELIVERED"
+    assert delivered_body["items"][0]["quantity"] == 3
+    assert Decimal(delivered_body["items"][0]["line_total"]) == Decimal(delivered_body["items"][0]["unit_price"]) * 3
+    assert delivered_body["address"]["address_line"] == "Original historical address"
+    assert delivered_body["address"]["label"] == "Snapshot Home"
+
+    cancelled = client_a.get(f"/api/orders/{cancelled_id}")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["status"] == "CANCELLED"
+    assert cancelled.json()["items"][0]["quantity"] == 2
+
+    snapshot_address = delivered_body["address"].copy()
+    snapshot_items = [dict(item) for item in delivered_body["items"]]
+    snapshot_total = delivered_body["total_amount"]
+
+    with sm.begin() as db:
+        profile = _get_profile(db, uid_a)
+        profile.city = "Mumbai"
+        address = db.scalar(
+            select(DeliveryAddress).where(
+                DeliveryAddress.user_id == uid_a,
+                DeliveryAddress.is_default.is_(True),
+            )
+        )
+        assert address is not None
+        address.label = "Changed Current Address"
+        address.address_line = "Changed current address"
+        address.city = "Mumbai"
+        address.lat = 19.0760
+        address.lng = 72.8777
+
+    after = client_a.get(f"/api/orders/{delivered_id}")
+    assert after.status_code == 200
+    after_body = after.json()
+    assert after_body["address"] == snapshot_address
+    assert after_body["items"] == snapshot_items
+    assert after_body["total_amount"] == snapshot_total
 
 
 def test_confirmation_guards_replay_mutation_expiry_and_idempotency(

@@ -14,7 +14,7 @@ import math
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import generate_opaque_token, hash_token, utc_now
@@ -1026,6 +1026,42 @@ class CommerceService:
         return self._serialize_order(loaded)
 
     def track_order(self, user_id: UUID, order_id: UUID) -> dict[str, Any]:
+        order = self.db.scalar(
+            select(Order)
+            .options(joinedload(Order.items), joinedload(Order.transitions))
+            .where(Order.id == order_id, Order.user_id == user_id)
+        )
+        if order is None:
+            raise CommerceError("NOT_FOUND", "Order not found")
+        return self._serialize_order(order)
+
+    def list_orders(self, user_id: UUID, limit: int = 20, offset: int = 0) -> dict[str, Any]:
+        """Return a read-only, newest-first history page scoped to one authenticated user."""
+        count = self.db.scalar(
+            select(func.count(Order.id)).where(Order.user_id == user_id)
+        ) or 0
+        orders = list(
+            self.db.scalars(
+                select(Order)
+                .options(joinedload(Order.items), joinedload(Order.transitions))
+                .where(Order.user_id == user_id)
+                .order_by(Order.created_at.desc(), Order.id.desc())
+                .limit(limit)
+                .offset(offset)
+            ).unique()
+        )
+        return {
+            "orders": [self._serialize_order(order) for order in orders],
+            "pagination": {
+                "limit": limit,
+                "offset": offset,
+                "count": len(orders),
+                "total": count,
+                "has_more": offset + len(orders) < count,
+            },
+        }
+
+    def get_order_history_detail(self, user_id: UUID, order_id: UUID) -> dict[str, Any]:
         order = self.db.scalar(
             select(Order)
             .options(joinedload(Order.items), joinedload(Order.transitions))

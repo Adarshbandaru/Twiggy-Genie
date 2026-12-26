@@ -133,6 +133,17 @@ def test_eval_token_all_allowed_diets(client: TestClient, diet: str) -> None:
     assert resp.json()["diet"] == diet
 
 
+def test_eval_token_normalizes_plural_allergens_and_rejects_duplicates(client: TestClient) -> None:
+    token = _mint_token(client, {"diet": "veg", "allergens": ["peanuts"], "city": "Hyderabad", "budget": 500})
+    resp = client.get("/api/profile", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200
+    assert resp.json()["allergens"] == ["peanut"]
+    assert client.post(
+        "/api/eval/token",
+        json={"diet": "veg", "allergens": ["peanut", "peanuts"], "city": "Hyderabad", "budget": 500},
+    ).status_code == 422
+
+
 @pytest.mark.parametrize(
     "bad_body",
     [

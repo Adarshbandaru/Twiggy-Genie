@@ -1,10 +1,13 @@
 import { useMemo, useState } from "react";
+import { DietarySymbol, MetaPills } from "../components/CategoryArtwork";
 import { FoodImage } from "../components/FoodImage";
-import { CaveatNotice, DietBadge } from "../components/UiPrimitives";
+import { PersistentCartPanel } from "../components/PersistentCartSidebar";
+import { CaveatNotice, CollapsibleSection } from "../components/UiPrimitives";
 import {
   formatInr,
   pickCuisineImage,
   type CartView,
+  type DeliveryAddress,
   type MenuDish,
   type MenuResponse,
 } from "../types";
@@ -12,11 +15,14 @@ import {
 type MenuFilter = "all" | "mild" | "spicy" | "quick" | "jain";
 
 interface RestaurantMenuScreenProps {
+  isAuthenticated: boolean;
   menu: MenuResponse | null;
   loading: boolean;
   cart: CartView | null;
+  defaultAddress: DeliveryAddress | null;
   mutatingDishId: string | null;
   clearingCart: boolean;
+  previewing: boolean;
   replaceConflict: { dishId: string; dishName: string } | null;
   onAddDish: (dish: MenuDish) => void;
   onIncrementDish: (dishId: string) => void;
@@ -25,14 +31,20 @@ interface RestaurantMenuScreenProps {
   onCancelReplaceConflict: () => void;
   onConfirmReplaceConflict: () => void;
   onOpenCart: () => void;
+  onPreviewOrder: () => void;
+  onOpenAddressSetup: () => void;
+  onRequireAuth: () => void;
 }
 
 export function RestaurantMenuScreen({
+  isAuthenticated,
   menu,
   loading,
   cart,
+  defaultAddress,
   mutatingDishId,
   clearingCart,
+  previewing,
   replaceConflict,
   onAddDish,
   onIncrementDish,
@@ -41,6 +53,9 @@ export function RestaurantMenuScreen({
   onCancelReplaceConflict,
   onConfirmReplaceConflict,
   onOpenCart,
+  onPreviewOrder,
+  onOpenAddressSetup,
+  onRequireAuth,
 }: RestaurantMenuScreenProps) {
   const [selectedFilter, setSelectedFilter] = useState<MenuFilter>("all");
   const cartBusy = Boolean(mutatingDishId) || clearingCart;
@@ -91,6 +106,8 @@ export function RestaurantMenuScreen({
     );
   }
 
+  const excluded = menu.excluded_dishes ?? [];
+
   return (
     <main className="editorial-container py-8">
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
@@ -108,7 +125,7 @@ export function RestaurantMenuScreen({
                 {menu.is_open ? "Open" : "Closed"}
               </span>
               <span className="rounded-full bg-surface-container px-2.5 py-0.5 text-[11px] font-bold text-on-surface-variant">
-                Filtered: {menu.applied_diet}
+                {isAuthenticated ? `Profile: ${menu.applied_diet}` : "Guest view"}
               </span>
             </div>
             <h1 className="font-display text-4xl font-medium text-on-surface">{menu.restaurant_name}</h1>
@@ -152,26 +169,30 @@ export function RestaurantMenuScreen({
                     key={dish.id}
                     className="tg-card flex flex-col gap-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4 transition-colors hover:border-accent-border sm:flex-row"
                   >
-                    <FoodImage
-                      src={pickCuisineImage(dish.name, idx)}
-                      alt={dish.name}
-                      className="aspect-[4/3] w-full shrink-0 rounded-sm object-cover sm:h-28 sm:w-28 sm:aspect-square"
-                    />
+                    <div className="shrink-0 overflow-hidden rounded-sm bg-surface-container">
+                      <FoodImage
+                        src={pickCuisineImage(dish.name, idx)}
+                        alt={dish.name}
+                        className="aspect-[4/3] w-full object-cover sm:h-28 sm:w-28 sm:aspect-square"
+                      />
+                    </div>
                     <div className="flex flex-1 flex-col gap-2">
                       <div className="flex items-start justify-between gap-3">
-                        <div>
+                        <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
+                            <DietarySymbol vegType={dish.veg_type} />
                             <h2 className="text-base font-bold text-on-surface">{dish.name}</h2>
-                            <DietBadge vegType={dish.veg_type} />
                             {inCartQty > 0 && (
                               <span className="rounded-full bg-success-container px-2.5 py-0.5 text-[11px] font-bold text-on-success-container">
                                 {inCartQty} in cart
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 font-mono text-[11px] text-on-surface-variant">
-                            {dish.id} · {dish.prep_minutes} min · Spice {dish.spice_level}/5 · {dish.rating.toFixed(1)} ★ · Catalog text (untrusted)
-                          </p>
+                          <MetaPills
+                            rating={dish.rating}
+                            prepMinutes={dish.prep_minutes}
+                            spiceLevel={dish.spice_level}
+                          />
                         </div>
                         <span className="shrink-0 font-mono text-sm font-medium text-on-surface tabular-nums">
                           {formatInr(dish.price)}
@@ -186,17 +207,27 @@ export function RestaurantMenuScreen({
                       <CaveatNotice caveats={dish.caveats} />
 
                       <div className="mt-auto flex items-center justify-end pt-1">
-                        <button
-                          type="button"
-                          disabled={!menu.is_open || cartBusy}
-                          onClick={() => onAddDish(dish)}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-bold text-on-primary hover:bg-primary-container disabled:opacity-50 transition-colors cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                            add
-                          </span>
-                          {mutatingDishId === dish.id ? "Adding..." : "Add to cart"}
-                        </button>
+                        {isAuthenticated ? (
+                          <button
+                            type="button"
+                            disabled={!menu.is_open || cartBusy}
+                            onClick={() => onAddDish(dish)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-bold text-on-primary hover:bg-primary-container disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                              add
+                            </span>
+                            {mutatingDishId === dish.id ? "Adding..." : "Add to cart"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={onRequireAuth}
+                            className="rounded-full border border-outline-variant bg-surface-container-low px-4 py-1.5 text-xs font-bold text-primary hover:bg-surface-container cursor-pointer"
+                          >
+                            Sign in to order
+                          </button>
+                        )}
                       </div>
                     </div>
                   </article>
@@ -204,76 +235,50 @@ export function RestaurantMenuScreen({
               })}
             </div>
           )}
-        </div>
 
-        {/* Sticky Your Selection aside */}
-        <aside className="lg:col-span-4">
-          <div className="sticky top-24 rounded border border-outline-variant bg-surface-container-low p-5 space-y-4">
-            <h2 className="font-headline text-2xl font-medium text-on-surface">Your selection</h2>
-            {!cart || cart.items.length === 0 ? (
-              <p className="text-sm text-on-surface-variant">
-                Add dishes from {menu.restaurant_name} to begin your order.
-              </p>
-            ) : (
-              <>
-                <ul className="divide-y divide-outline-variant text-sm">
-                  {cart.items.map((item) => (
-                    <li key={item.dish_id} className="space-y-2 py-2.5">
-                      <div className="flex justify-between gap-3">
+          {/* Excluded-dish transparency */}
+          {excluded.length > 0 && (
+            <section className="rounded-md border border-outline-variant border-l-2 border-l-accent-border bg-surface-container-low p-4">
+              <CollapsibleSection
+                title={`${excluded.length} ${excluded.length === 1 ? "dish" : "dishes"} not for you`}
+              >
+                <p className="mb-2 text-xs text-on-surface-variant">
+                  Hidden by server-enforced dietary and fail-closed allergen rules:
+                </p>
+                <ul className="divide-y divide-outline-variant text-xs">
+                  {excluded.map((item) => (
+                    <li key={item.dish_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <div className="flex items-center gap-2">
+                        <DietarySymbol vegType={item.veg_type} />
                         <span className="font-bold text-on-surface">{item.dish_name}</span>
-                        <span className="shrink-0 font-mono tabular-nums">{formatInr(item.line_total)}</span>
+                        <span className="font-mono text-on-surface-variant">({formatInr(item.price)})</span>
                       </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="inline-flex items-center gap-1 rounded-full border border-outline-variant bg-surface-container-lowest px-1 py-0.5">
-                          <button
-                            type="button"
-                            aria-label={`Decrease quantity of ${item.dish_name}`}
-                            disabled={cartBusy}
-                            onClick={() => onDecrementDish(item.dish_id, item.quantity)}
-                            className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer"
-                          >
-                            −
-                          </button>
-                          <span className="min-w-[20px] text-center font-mono text-xs tabular-nums">
-                            {item.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Increase quantity of ${item.dish_name}`}
-                            disabled={cartBusy || item.quantity >= 25}
-                            onClick={() => onIncrementDish(item.dish_id)}
-                            className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-on-primary hover:bg-primary-container disabled:opacity-40 cursor-pointer"
-                          >
-                            +
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${item.dish_name} from cart`}
-                          disabled={cartBusy}
-                          onClick={() => onRemoveDish(item.dish_id)}
-                          className="text-xs font-bold text-error hover:underline disabled:opacity-40 cursor-pointer"
-                        >
-                          Remove
-                        </button>
-                      </div>
+                      <span className="text-error">{item.reasons.join("; ")}</span>
                     </li>
                   ))}
                 </ul>
-                <div className="flex justify-between border-t border-outline-variant pt-3 text-sm font-bold text-on-surface">
-                  <span>Total</span>
-                  <span className="font-mono tabular-nums">{formatInr(cart.total_amount)}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={onOpenCart}
-                  className="w-full rounded-full bg-primary py-2.5 text-sm font-bold text-on-primary hover:bg-primary-container transition-colors cursor-pointer"
-                >
-                  Open full cart
-                </button>
-              </>
-            )}
-          </div>
+              </CollapsibleSection>
+            </section>
+          )}
+        </div>
+
+        {/* Persistent desktop cart sidebar */}
+        <aside className="hidden lg:block lg:col-span-4">
+          <PersistentCartPanel
+            isAuthenticated={isAuthenticated}
+            cart={cart}
+            defaultAddress={defaultAddress}
+            mutatingDishId={mutatingDishId}
+            clearingCart={clearingCart}
+            previewing={previewing}
+            onIncrementDish={onIncrementDish}
+            onDecrementDish={onDecrementDish}
+            onRemoveDish={onRemoveDish}
+            onOpenCart={onOpenCart}
+            onPreviewOrder={onPreviewOrder}
+            onOpenAddressSetup={onOpenAddressSetup}
+            onRequireAuth={onRequireAuth}
+          />
         </aside>
       </div>
 

@@ -132,13 +132,22 @@ class DishDTO(BaseModel):
     rating: float
 
 
+_ALLERGEN_ALIASES: dict[str, str] = {
+    "peanuts": "peanut",
+    "eggs": "egg",
+    "tree_nuts": "tree_nut",
+    "tree nuts": "tree_nut",
+}
+
+
 def _validate_allergen_list(values: list[str]) -> list[str]:
-    if len(values) != len(set(values)):
+    normalized = [_ALLERGEN_ALIASES.get(v.strip().lower(), v.strip().lower()) for v in values]
+    if len(normalized) != len(set(normalized)):
         raise ValueError("Duplicate allergens are not allowed")
-    unknown = set(values) - ALLOWED_ALLERGENS
+    unknown = set(normalized) - ALLOWED_ALLERGENS
     if unknown:
         raise ValueError(f"Unknown allergen(s): {sorted(unknown)}")
-    return values
+    return normalized
 
 
 class EvalTokenRequest(BaseModel):

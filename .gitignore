@@ -8,3 +8,11 @@ node_modules/
 dist/
 *.log
 scripts/audit/audit_report.json
+.neon
+.env.local
+.env.production
+.env.vercel
+.env.*.local
+*.dump
+*.pem
+*.key

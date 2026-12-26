@@ -111,6 +111,20 @@ def get_browser_auth(
     return BrowserAuthContext(user_id=row.user_id, session_id=row.id, profile=profile)
 
 
+def get_optional_browser_auth(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> BrowserAuthContext | None:
+    """Return BrowserAuthContext if a valid browser session cookie is present, else None (guest)."""
+    if not request.cookies.get(SESSION_COOKIE_NAME):
+        return None
+    try:
+        row, profile = _load_valid_browser_session(request, db)
+        return BrowserAuthContext(user_id=row.user_id, session_id=row.id, profile=profile)
+    except HTTPException:
+        return None
+
+
 def get_browser_auth_with_csrf(
     request: Request,
     db: Session = Depends(get_db),

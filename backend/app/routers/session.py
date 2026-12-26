@@ -10,7 +10,7 @@ Security invariants:
 from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, joinedload
 
 from app.auth import (
@@ -30,7 +30,7 @@ from app.browser_auth import (
 )
 from app.config import settings
 from app.db import get_db
-from app.models import BrowserSession, User, UserProfile
+from app.models import AccessToken, BrowserSession, User, UserProfile
 from app.rate_limit import check_rate_limit
 from app.schemas import ALLOWED_ALLERGENS, ALLOWED_CITIES, POSTGRES_INT_MAX, ProfileResponse
 
@@ -266,3 +266,25 @@ def logout_browser_session(
     response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
+
+
+@router.post("/api/session/mcp-token")
+def regenerate_mcp_token(
+    browser_auth: BrowserAuthContext = Depends(get_browser_auth_with_csrf),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Revoke existing mcp:commerce tokens for this user and issue a fresh scoped MCP bearer token."""
+    check_rate_limit(f"mcp_regen:{browser_auth.user_id}", limit=10, window_seconds=60)
+    now = utc_now()
+    db.execute(
+        update(AccessToken)
+        .where(
+            AccessToken.user_id == browser_auth.user_id,
+            AccessToken.scope == "mcp:commerce",
+            AccessToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
+    mcp_token, _ = issue_access_token(db, browser_auth.user_id, scope="mcp:commerce")
+    db.commit()
+    return {"mcp_token": mcp_token}

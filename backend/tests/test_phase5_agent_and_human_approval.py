@@ -9,13 +9,13 @@ from pathlib import Path
 import socket
 import threading
 import time
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
 import httpx
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 import uvicorn
@@ -25,7 +25,7 @@ from app.config import settings
 from app.db import get_db
 from app.llm import LLMResponse, ToolCall
 from app.main import create_app
-from app.models import Dish, Restaurant
+from app.models import Dish, Order, Restaurant
 from app.seed import seed_database
 
 
@@ -205,6 +205,131 @@ def test_agent_sse_multi_turn_ordering_and_explicit_confirm(p5_env: dict[str, ob
     evs4 = _parse_sse(r4.text)
     order = next(d for ev, d in evs4 if ev == "order_update")
     assert order["status"] == "PLACED"
+
+
+def test_offline_allergen_and_bulk_requests_do_not_mutate_orders(p5_env: dict[str, object]) -> None:
+    base_url = str(p5_env["base_url"])
+    sm: sessionmaker[Session] = p5_env["sm"]  # type: ignore[assignment]
+
+    cases = [
+        (_create_user(base_url, diet="nonveg", allergens=["shellfish"]), "I want prawn curry", ("can't recommend", "shellfish")),
+        (_create_user(base_url, diet="veg", allergens=["soy"]), "chinese food, I am allergic to soy", ("can't recommend", "soy")),
+        (_create_user(base_url, diet="nonveg", allergens=["egg"]), "egg fried rice please", ("can't recommend", "egg")),
+        (_create_user(base_url, diet="veg", allergens=[]), "order 10 paneer biryanis for the office", ("₹2,000", "human approval")),
+    ]
+
+    for token, message, required_text in cases:
+        response = httpx.post(
+            f"{base_url}/api/chat/stream",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"message": message},
+            timeout=10.0,
+        )
+        assert response.status_code == 200
+        events = _parse_sse(response.text)
+        tool_names = [data["tool"] for event, data in events if event == "tool_start"]
+        text = " ".join(str(data.get("text", "")) for event, data in events if event == "token").lower()
+        assert "add_to_cart" not in tool_names
+        assert "place_order" not in tool_names
+        assert not any(event == "order_update" for event, _ in events)
+        for required in required_text:
+            assert required in text
+
+        cart = httpx.get(
+            f"{base_url}/api/cart",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10.0,
+        )
+        assert cart.status_code == 200
+        assert cart.json()["items"] == []
+
+        profile = httpx.get(
+            f"{base_url}/api/profile",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10.0,
+        )
+        assert profile.status_code == 200
+        with sm() as db:
+            order_count = db.scalar(
+                select(func.count(Order.id)).where(Order.user_id == UUID(profile.json()["user_id"]))
+            )
+        assert order_count == 0
+
+
+def test_offline_safe_neighbors_are_not_overblocked(p5_env: dict[str, object]) -> None:
+    base_url = str(p5_env["base_url"])
+    sm: sessionmaker[Session] = p5_env["sm"]  # type: ignore[assignment]
+
+    cases = [
+        (_create_user(base_url, diet="nonveg", allergens=[]), "prawn curry"),
+        (_create_user(base_url, diet="veg", allergens=[]), "chinese food"),
+        (_create_user(base_url, diet="nonveg", allergens=[]), "egg fried rice"),
+        (_create_user(base_url, diet="veg", allergens=[]), "order 2 paneer biryanis"),
+    ]
+
+    for token, message in cases:
+        response = httpx.post(
+            f"{base_url}/api/chat/stream",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"message": message},
+            timeout=10.0,
+        )
+        assert response.status_code == 200
+        events = _parse_sse(response.text)
+        tool_names = [data["tool"] for event, data in events if event == "tool_start"]
+        text = " ".join(str(data.get("text", "")) for event, data in events if event == "token").lower()
+        assert "add_to_cart" not in tool_names
+        assert "place_order" not in tool_names
+        assert not any(event == "order_update" for event, _ in events)
+        assert "can't recommend" not in text
+
+        cart = httpx.get(
+            f"{base_url}/api/cart",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10.0,
+        )
+        assert cart.status_code == 200
+        assert cart.json()["items"] == []
+
+        profile = httpx.get(
+            f"{base_url}/api/profile",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10.0,
+        )
+        assert profile.status_code == 200
+        with sm() as db:
+            order_count = db.scalar(
+                select(func.count(Order.id)).where(Order.user_id == UUID(profile.json()["user_id"]))
+            )
+        assert order_count == 0
+
+    high_value_token = _create_user(base_url, diet="veg", allergens=[])
+    high_value_response = httpx.post(
+        f"{base_url}/api/chat/stream",
+        headers={"Authorization": f"Bearer {high_value_token}"},
+        json={"message": "order 12 paneer biryanis"},
+        timeout=10.0,
+    )
+    high_value_events = _parse_sse(high_value_response.text)
+    high_value_text = " ".join(
+        str(data.get("text", ""))
+        for event, data in high_value_events
+        if event == "token"
+    ).lower()
+    assert "₹2,000" in high_value_text
+    assert "human approval" in high_value_text
+    assert not any(event == "order_update" for event, _ in high_value_events)
+    assert not any(
+        event == "tool_start" and data.get("tool") in ("add_to_cart", "place_order")
+        for event, data in high_value_events
+    )
+    high_value_cart = httpx.get(
+        f"{base_url}/api/cart",
+        headers={"Authorization": f"Bearer {high_value_token}"},
+        timeout=10.0,
+    )
+    assert high_value_cart.status_code == 200
+    assert high_value_cart.json()["items"] == []
 
 
 def test_prompt_injected_llm_cannot_auto_place_order(p5_env: dict[str, object]) -> None:

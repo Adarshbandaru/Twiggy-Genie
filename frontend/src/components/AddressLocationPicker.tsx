@@ -84,7 +84,7 @@ export function AddressLocationPicker({
   }
 
   return (
-    <div className="space-y-3 rounded border border-outline-variant bg-surface-container-low p-3.5">
+    <div className="space-y-2.5 rounded border border-outline-variant bg-surface-container-low p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-bold uppercase tracking-wider text-accent-text">
           Delivery address ({draft.city})
@@ -147,7 +147,7 @@ export function AddressLocationPicker({
             disabled={disabled}
             onClick={handleGridClick}
             aria-label={`Select delivery coordinates on ${draft.city} map grid`}
-            className="relative h-24 w-full overflow-hidden rounded border border-outline-variant bg-surface-container-lowest text-left cursor-crosshair focus:border-primary focus:outline-none"
+            className="relative h-20 w-full overflow-hidden rounded border border-outline-variant bg-surface-container-lowest text-left cursor-crosshair focus:border-primary focus:outline-none"
           >
             <div
               className="pointer-events-none absolute inset-0 opacity-30"

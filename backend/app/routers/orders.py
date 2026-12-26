@@ -58,6 +58,30 @@ class HighValueApprovalRequest(BaseModel):
     webauthn_assertion: WebAuthnAssertionPayload
 
 
+@router.get("")
+def list_order_history(
+    limit: int = 20,
+    offset: int = 0,
+    auth: BrowserAuthContext = Depends(get_browser_auth),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    limit = min(max(limit, 1), 100)
+    offset = max(offset, 0)
+    return CommerceService(db).list_orders(auth.user_id, limit=limit, offset=offset)
+
+
+@router.get("/{order_id}")
+def get_order_history_detail(
+    order_id: UUID,
+    auth: BrowserAuthContext = Depends(get_browser_auth),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    try:
+        return CommerceService(db).get_order_history_detail(auth.user_id, order_id)
+    except CommerceError as exc:
+        raise _handle_error(db, exc) from exc
+
+
 def _handle_error(db: Session, exc: CommerceError) -> HTTPException:
     db.rollback()
     http_status = _STATUS_MAP.get(exc.code, status.HTTP_400_BAD_REQUEST)

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   CITY_COORDINATE_BOUNDS,
   getCoordinateSourceLabel,
@@ -82,4 +83,12 @@ test("getCoordinateSourceLabel clearly distinguishes geolocation, city_grid, man
   assert.match(getCoordinateSourceLabel("city_grid"), /Approximate city grid/i);
   assert.match(getCoordinateSourceLabel("manual_entry"), /Manual coordinates/i);
   assert.match(getCoordinateSourceLabel(null), /No coordinates selected/i);
+});
+
+test("Discovery search and sort controls have explicit id and name attributes", () => {
+  const source = readFileSync(new URL("../src/screens/DiscoveryScreen.tsx", import.meta.url), "utf8");
+  assert.match(source, /id="discovery-search"/);
+  assert.match(source, /name="restaurant_search"/);
+  assert.match(source, /id="discovery-sort"/);
+  assert.match(source, /name="restaurant_sort"/);
 });

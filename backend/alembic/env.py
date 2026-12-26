@@ -13,7 +13,7 @@ if config.config_file_name is not None:
 
 # Allow tests/CLI to target an explicit disposable database URL without mutating app settings.
 if not config.get_main_option("sqlalchemy.url"):
-    config.set_main_option("sqlalchemy.url", settings.database_url)
+    config.set_main_option("sqlalchemy.url", settings.effective_database_url())
 target_metadata = Base.metadata
 
 

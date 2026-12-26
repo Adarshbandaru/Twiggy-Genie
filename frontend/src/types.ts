@@ -6,7 +6,8 @@ export type AppScreen =
   | "cart"
   | "preview"
   | "approval"
-  | "tracking";
+  | "tracking"
+  | "history";
 
 export interface UserProfile {
   user_id?: string;
@@ -37,8 +38,18 @@ export interface RestaurantSummary {
   is_open: boolean;
   lat: number;
   lng: number;
+  eta_minutes?: number;
+  min_dish_price?: number;
   untrusted_description: string;
   data_trust?: string;
+}
+
+export interface ExcludedDishView {
+  dish_id: string;
+  dish_name: string;
+  veg_type: string;
+  price: number;
+  reasons: string[];
 }
 
 export interface MenuDish {
@@ -70,6 +81,8 @@ export interface MenuResponse {
   allergens_notice: string;
   count: number;
   dishes: MenuDish[];
+  excluded_count?: number;
+  excluded_dishes?: ExcludedDishView[];
 }
 
 export interface CartItemView {
@@ -132,11 +145,41 @@ export interface HighValueReview {
 
 export interface OrderView {
   order_id: string;
+  restaurant_id?: string;
   restaurant_name: string;
   status: string;
+  created_at?: string;
+  updated_at?: string;
+  address?: { label: string; address_line: string; city: string };
   total_amount: string;
+  subtotal?: string;
+  delivery_fee?: string;
+  platform_fee?: string;
+  tax_amount?: string;
   eta_minutes: number;
+  items?: {
+    dish_id: string;
+    dish_name: string;
+    quantity: number;
+    unit_price: string;
+    line_total: string;
+    veg_type: string;
+    allergens: string[];
+    allergens_verified: boolean;
+    caveats: string[];
+  }[];
   transitions: { from_status: string | null; to_status: string; occurred_at: string }[];
+}
+
+export interface OrderHistoryPage {
+  orders: OrderView[];
+  pagination: {
+    limit: number;
+    offset: number;
+    count: number;
+    total: number;
+    has_more: boolean;
+  };
 }
 
 export interface ToolEvent {
@@ -151,6 +194,7 @@ export interface ChatBubble {
   role: "user" | "assistant";
   text: string;
   tools?: ToolEvent[];
+  preview?: OrderPreview;
 }
 
 export function formatInr(value: string | number): string {

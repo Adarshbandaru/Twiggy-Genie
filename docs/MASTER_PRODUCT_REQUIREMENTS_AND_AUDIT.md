@@ -25,7 +25,7 @@
 |---|---:|---:|
 | P0 (Security / Data Integrity) | 0 | 0 |
 | P1 (Core Commerce Functionality) | 0 | 5 |
-| P2 (Important Usability / Workflow) | 4 | 5 |
+| P2 (Important Usability / Workflow) | 3 | 6 |
 | P3 (Polish / Enhancements) | 3 | 0 |
 
 ---
@@ -39,7 +39,7 @@
   - `POST /api/webauthn/register/options`, `POST /api/webauthn/register/verify`, `POST /api/webauthn/approval/options` (`routers/webauthn.py`)
   - `GET /api/profile`, `PATCH /api/profile`, `GET/POST /api/addresses`, `GET/PATCH/DELETE /api/addresses/{id}`, `POST /api/addresses/{id}/default` (`routers/profile.py`)
   - `GET /api/cart`, `PATCH /api/cart/items/{dish_id}`, `DELETE /api/cart/items/{dish_id}`, `DELETE /api/cart` (`routers/cart.py`)
-  - `GET /api/orders/confirmations/{id}/review`, `POST /api/orders/confirmations/{id}/review-nonce`, `POST /api/orders/high-value-approval` (`routers/orders.py`)
+  - `GET /api/orders`, `GET /api/orders/{id}`, `GET /api/orders/confirmations/{id}/review`, `POST /api/orders/confirmations/{id}/review-nonce`, `POST /api/orders/high-value-approval` (`routers/orders.py`)
   - `POST /api/chat/stream` (`routers/chat.py`)
   - `GET /health` (`main.py`)
 - **Database tables (`backend/app/models.py`, Alembic head `0008_phase6_security`):** `restaurants`, `dishes`, `users`, `user_profiles`, `delivery_addresses`, `access_tokens`, `browser_sessions`, `carts`, `cart_items`, `order_confirmations`, `high_value_approvals`, `webauthn_credentials`, `webauthn_challenges`, `orders`, `order_items`, `order_transitions`.
@@ -179,7 +179,7 @@ Columns: **ID** | **Role** | **Screen** | **Component** | **Handler** | **Endpoi
 | ID | Requirement | Role | Screen | Component | Handler | Endpoint | Service | DB | Test | Browser | Security | Deps | Status | Pri | Criteria |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | ORD-001 | Current session order view | Customer | Tracking | `OrderTrackingScreen.tsx` | `setOrder` | MCP `track_order` | `CommerceService.track_order` | `orders` | `test_commerce.py` | PASS | Ownership enforced | CHK-002 | IMPLEMENTED AND VERIFIED | P1 | Receipt + timeline shown |
-| ORD-002 | Past & active orders history list | Customer | NONE | NONE | NONE | NONE (`GET /api/orders` missing) | NONE | `orders` exists | NONE | NONE | Ownership required | ORD-001 | NOT IMPLEMENTED | P2 | Reload loses access to prior orders |
+| ORD-002 | Past & active orders history list | Customer | History | `OrderHistoryScreen.tsx`, `ShellHeader.tsx` | `handleLoadOrderHistory`, `handleOpenOrderDetails` | `GET /api/orders`, `GET /api/orders/{id}` | `CommerceService.list_orders`, `get_order_history_detail` | `orders`, `order_items`, `order_transitions` | `test_commerce.py`, `address.test.mjs` | PASS (empty state, detail modal, address modal) | Interactive browser cookie; every query scoped by `auth.user_id`; pagination 1–100 | ORD-001 | IMPLEMENTED AND VERIFIED | P2 | Reload retains scoped prior/active order access |
 | ORD-003 | Reorder / download receipt / report issue | Customer | NONE | NONE | NONE | NONE | NONE | NONE | NONE | NONE | Revalidate prices & stock | ORD-002 | NOT IMPLEMENTED | P3 | Level 3 |
 
 ### N — Notifications

@@ -1,5 +1,15 @@
+import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalize_database_url(url: str) -> str:
+    """Ensure PostgreSQL URLs use the psycopg v3 SQLAlchemy driver."""
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
 
 
 class Settings(BaseSettings):
@@ -20,6 +30,18 @@ class Settings(BaseSettings):
     frontend_dist_dir: Path = Path("/app/frontend_dist")
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
+
+    def effective_database_url(self) -> str:
+        return normalize_database_url(self.database_url)
+
+    def effective_internal_mcp_url(self) -> str:
+        if (
+            os.getenv("VERCEL") == "1"
+            and self.internal_mcp_url == "http://127.0.0.1:8000/mcp"
+            and os.getenv("VERCEL_URL")
+        ):
+            return f"https://{os.environ['VERCEL_URL']}/mcp"
+        return self.internal_mcp_url
 
     def effective_cookie_secure(self) -> bool:
         if self.cookie_secure is not None:

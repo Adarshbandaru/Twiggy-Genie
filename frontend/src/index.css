@@ -1,45 +1,42 @@
 @import "tailwindcss";
 
 /*
- * Twiggy Genie Design System — Forest Green · Warm Cream · Muted Gold
+ * Twiggy Genie Design System — Warm Ivory · Espresso · Terracotta · Antique Gold
  * All color tokens live in :root (light) and [data-theme="dark"] (dark).
  * Tailwind v4 `@theme inline` maps semantic utility classes directly to those live variables.
  */
 
 :root {
-  /* Core brand palette — Light (Warm Cream canvas, Forest Green authority, Muted Gold accent) */
-  --tg-background: #F8F5EC;
-  --tg-surface: #FFFDF7;
-  --tg-surface-secondary: #F0EBDD;
-  --tg-surface-high: #E8E2D2;
-  --tg-surface-highest: #DED7C4;
-  --tg-surface-dim: #D5CEBB;
-  --tg-surface-elevated: #FFFFFF;
+  --tg-background: #FAF7F0;
+  --tg-surface: #FFFDF8;
+  --tg-surface-secondary: #F1EBDD;
+  --tg-surface-high: #EAE2D3;
+  --tg-surface-highest: #DFD5C5;
+  --tg-surface-dim: #D7CDBC;
+  --tg-surface-elevated: #FFFDF8;
 
-  --tg-text-primary: #202820;
-  --tg-text-secondary: #555F56;
-  --tg-border: #E4E0D5;
-  --tg-border-strong: #C8C1AF;
+  --tg-text-primary: #241915;
+  --tg-text-secondary: #62564E;
+  --tg-border: #E7E0D5;
+  --tg-border-strong: #CFC3B2;
 
-  --tg-brand-primary: #173F35;
-  --tg-brand-primary-deep: #102D26;
-  --tg-brand-secondary: #285B4B;
-  --tg-brand-soft: #E6EFE9;
-  --tg-on-primary: #FFFDF7;
-  --tg-on-brand-soft: #102D26;
+  --tg-brand-primary: #8E2F16;
+  --tg-brand-primary-deep: #702510;
+  --tg-brand-secondary: #B59652;
+  --tg-brand-soft: #F3E7D7;
+  --tg-on-primary: #FFFDF8;
+  --tg-on-brand-soft: #241915;
 
-  /* Muted Gold — #B59652 reserved for borders/icons/non-text; #735A26 passes WCAG AA (5.98:1) for text */
   --tg-accent: #B59652;
   --tg-accent-soft: #F3EAD5;
-  --tg-accent-text: #735A26;
-  --tg-accent-btn: #C6A868;
-  --tg-on-accent-btn: #17201B;
+  --tg-accent-text: #806729;
+  --tg-accent-btn: #B59652;
+  --tg-on-accent-btn: #241915;
 
-  /* Semantic feedback (all WCAG AA >= 7.2:1 verified) */
-  --tg-success: #145334;
-  --tg-on-success: #FFFDF7;
-  --tg-success-bg: #E3F1E8;
-  --tg-on-success-bg: #0D3A24;
+  --tg-success: #806729;
+  --tg-on-success: #FFFDF8;
+  --tg-success-bg: #F3EAD5;
+  --tg-on-success-bg: #624D1D;
 
   --tg-warning: #754300;
   --tg-on-warning: #FFFDF7;
@@ -51,13 +48,13 @@
   --tg-danger-bg: #FCE8E6;
   --tg-on-danger-bg: #6B1414;
 
-  --tg-inverse-surface: #172620;
-  --tg-inverse-text: #F8F5EC;
+  --tg-inverse-surface: #241915;
+  --tg-inverse-text: #FAF7F0;
 
   /* Elevation & focus */
-  --tg-shadow-card: 0 1px 2px rgba(23, 63, 53, 0.05);
-  --tg-shadow-popover: 0 10px 28px rgba(16, 45, 38, 0.14);
-  --tg-focus-ring: #173F35;
+  --tg-shadow-card: 0 2px 10px rgba(36, 25, 21, 0.055);
+  --tg-shadow-popover: 0 14px 34px rgba(36, 25, 21, 0.16);
+  --tg-focus-ring: #8E2F16;
 
   /* Motion */
   --tg-duration-fast: 120ms;
@@ -66,38 +63,36 @@
 }
 
 [data-theme="dark"] {
-  /* Core brand palette — Genuine Dark Forest Theme (never inverted) */
-  --tg-background: #0E1915;
-  --tg-surface: #15251F;
-  --tg-surface-secondary: #1B2F27;
-  --tg-surface-high: #21382F;
-  --tg-surface-highest: #294338;
-  --tg-surface-dim: #0A120F;
-  --tg-surface-elevated: #1D3129;
+  --tg-background: #1B1411;
+  --tg-surface: #241915;
+  --tg-surface-secondary: #30231E;
+  --tg-surface-high: #3A2A24;
+  --tg-surface-highest: #47352D;
+  --tg-surface-dim: #120D0B;
+  --tg-surface-elevated: #2B201C;
 
-  --tg-text-primary: #F3EFE5;
-  --tg-text-secondary: #B5C0B8;
-  --tg-border: #294037;
-  --tg-border-strong: #3A574B;
+  --tg-text-primary: #FAF7F0;
+  --tg-text-secondary: #CFC4B7;
+  --tg-border: #4A3931;
+  --tg-border-strong: #68574D;
 
-  --tg-brand-primary: #2B6251;
-  --tg-brand-primary-deep: #1F4B3D;
-  --tg-brand-secondary: #377763;
-  --tg-brand-soft: #1D382D;
-  --tg-on-primary: #F3EFE5;
-  --tg-on-brand-soft: #D9EFE5;
+  --tg-brand-primary: #A84A30;
+  --tg-brand-primary-deep: #8E3A24;
+  --tg-brand-secondary: #C7A86A;
+  --tg-brand-soft: #493626;
+  --tg-on-primary: #FFFDF8;
+  --tg-on-brand-soft: #FFF7EC;
 
-  --tg-accent: #D6BD83;
-  --tg-accent-soft: #312917;
-  --tg-accent-text: #D6BD83;
-  --tg-accent-btn: #D6BD83;
-  --tg-on-accent-btn: #0E1915;
+  --tg-accent: #C7A86A;
+  --tg-accent-soft: #493626;
+  --tg-accent-text: #DCC58E;
+  --tg-accent-btn: #C7A86A;
+  --tg-on-accent-btn: #241915;
 
-  /* Semantic feedback (dark-calibrated, all WCAG AA >= 9.8:1 verified) */
-  --tg-success: #79C79B;
-  --tg-on-success: #0B1F15;
-  --tg-success-bg: #163526;
-  --tg-on-success-bg: #BFE6CD;
+  --tg-success: #C7A86A;
+  --tg-on-success: #241915;
+  --tg-success-bg: #493626;
+  --tg-on-success-bg: #F3DEA9;
 
   --tg-warning: #E5B96F;
   --tg-on-warning: #261B07;
@@ -109,12 +104,12 @@
   --tg-danger-bg: #3D1816;
   --tg-on-danger-bg: #F9C5C0;
 
-  --tg-inverse-surface: #F3EFE5;
-  --tg-inverse-text: #0E1915;
+  --tg-inverse-surface: #241915;
+  --tg-inverse-text: #FAF7F0;
 
   --tg-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
   --tg-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.45);
-  --tg-focus-ring: #D6BD83;
+  --tg-focus-ring: #C7A86A;
 }
 
 @theme inline {
@@ -220,6 +215,24 @@
 
 .tg-card {
   box-shadow: var(--tg-shadow-card);
+  transition:
+    transform var(--tg-duration-fast) var(--tg-ease-out),
+    border-color var(--tg-duration-fast) var(--tg-ease-out),
+    box-shadow var(--tg-duration-fast) var(--tg-ease-out);
+}
+
+.tg-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px -12px rgba(23, 63, 53, 0.14);
+}
+
+.dark .tg-card:hover {
+  box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.48);
+}
+
+.tg-command-ring:focus-within {
+  border-color: var(--color-accent-border);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent-border) 22%, transparent);
 }
 
 .tg-popover {

@@ -1,8 +1,23 @@
 import { FormEvent, useState } from "react";
 import { FoodImage } from "../components/FoodImage";
-import { pickCuisineImage, type RestaurantSummary, type UserProfile } from "../types";
+import {
+  calculateMonthlySpending,
+  formatBudgetSummary,
+  formatProfileSummaryLabel,
+} from "../dashboardSummary";
+import {
+  formatInr,
+  pickCuisineImage,
+  type OrderHistoryPage,
+  type OrderView,
+  type RestaurantSummary,
+  type UserProfile,
+} from "../types";
+
+const ACTIVE_ORDER_STATUSES = new Set(["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY"]);
 
 interface WelcomeScreenProps {
+  isAuthenticated: boolean;
   userEmail: string;
   profile: UserProfile;
   restaurants: RestaurantSummary[];
@@ -11,10 +26,17 @@ interface WelcomeScreenProps {
   onOpenExplore: () => void;
   onSelectRestaurant: (restaurant: RestaurantSummary) => void;
   onResumeGenie: () => void;
+  onOpenPreferences: () => void;
+  onRequireAuth: () => void;
   hasConversation: boolean;
+  order: OrderView | null;
+  orderHistory: OrderHistoryPage | null;
+  loadingOrderHistory: boolean;
+  orderHistoryError: string;
 }
 
 export function WelcomeScreen({
+  isAuthenticated,
   userEmail,
   profile,
   restaurants,
@@ -23,11 +45,26 @@ export function WelcomeScreen({
   onOpenExplore,
   onSelectRestaurant,
   onResumeGenie,
+  onOpenPreferences,
+  onRequireAuth,
   hasConversation,
+  order,
+  orderHistory,
+  loadingOrderHistory,
+  orderHistoryError,
 }: WelcomeScreenProps) {
   const [prompt, setPrompt] = useState("");
   const displayName = userEmail.split("@")[0] || "guest";
   const featured = restaurants.slice(0, 3);
+
+  const historyOrders = orderHistory?.orders ?? [];
+  const activeOrder =
+    order ?? historyOrders.find((o) => ACTIVE_ORDER_STATUSES.has(o.status)) ?? null;
+  const { totalSpent, countedOrders } = calculateMonthlySpending(historyOrders);
+  const budgetSummary = formatBudgetSummary(profile.budget, totalSpent);
+  const profileLabel = isAuthenticated
+    ? formatProfileSummaryLabel(profile)
+    : `Guest discovery · ${profile.city}`;
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -44,28 +81,27 @@ export function WelcomeScreen({
   ];
 
   return (
-    <main className="editorial-container py-10 md:py-14 space-y-12">
-      {/* Hero section — centered serif prompt + pill search + quick prompts */}
-      <section className="mx-auto max-w-2xl text-center space-y-6">
-        <p className="font-mono text-xs font-medium uppercase tracking-wider text-accent-text">
-          {profile.city} · {profile.diet}
-          {profile.allergens.length > 0 ? ` · Excluding ${profile.allergens.join(", ")}` : ""}
-        </p>
-        <h1 className="font-display text-4xl md:text-5xl font-medium leading-tight tracking-tight text-on-surface text-balance">
-          What are we craving tonight, {displayName}?
-        </h1>
-        <p className="text-base text-on-surface-variant">
-          Describe a cuisine, budget, or dietary need in plain language. Every restriction is enforced
-          server-side against live restaurant catalogs.
-        </p>
+    <main className="editorial-container py-8 md:py-10 space-y-9">
+      <section className="space-y-5">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary break-words">
+            {profileLabel}
+          </p>
+          <h1 className="mt-2 font-display text-4xl leading-[1.05] font-medium text-on-surface md:text-5xl">
+            {isAuthenticated ? `Good morning, ${displayName}` : `Eat well in ${profile.city}`}
+          </h1>
+          <p className="mt-2 text-sm text-on-surface-variant">
+            Your live kitchen guide for {profile.city}. Every restriction is enforced server-side.
+          </p>
+        </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-2.5 sm:flex-row">
+          <div className="tg-command-ring relative flex-1 rounded-full border border-outline-variant bg-surface-container-lowest transition-all">
             <span
-              className="material-symbols-outlined pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant"
+              className="material-symbols-outlined pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-accent-text"
               aria-hidden="true"
             >
-              search
+              auto_awesome
             </span>
             <input
               id="welcome-prompt"
@@ -73,20 +109,20 @@ export function WelcomeScreen({
               type="search"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder={`Find ${profile.diet} dinner in ${profile.city}...`}
-              className="w-full rounded-full border border-outline-variant bg-surface-container-lowest py-3 pl-12 pr-4 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              placeholder={`Ask Genie for ${profile.diet} dishes in ${profile.city}...`}
+              className="w-full rounded-full bg-transparent py-3.5 pl-12 pr-4 text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none"
             />
           </div>
           <button
             type="submit"
             disabled={!prompt.trim()}
-            className="rounded-full bg-primary px-6 py-3 text-sm font-bold text-on-primary hover:bg-primary-container disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
+            className="tg-btn-press rounded-full bg-primary px-7 py-3.5 text-sm font-bold text-on-primary hover:bg-primary-container disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
           >
             Ask Genie
           </button>
         </form>
 
-        <div className="flex flex-wrap justify-center gap-2">
+        <div className="flex flex-wrap gap-2">
           {quickPrompts.map((q) => (
             <button
               key={q}
@@ -99,6 +135,103 @@ export function WelcomeScreen({
           ))}
         </div>
       </section>
+
+      {isAuthenticated ? (
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <article className="relative overflow-hidden rounded-md bg-inverse-surface p-5 text-inverse-on-surface">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent-border">Active order</p>
+          {activeOrder ? (
+            <>
+              <h2 className="mt-3 font-headline text-2xl">{activeOrder.restaurant_name}</h2>
+              <p className="mt-1 text-sm opacity-75">
+                {activeOrder.status.replaceAll("_", " ").toLowerCase()} · {activeOrder.eta_minutes} min
+              </p>
+              <p className="mt-4 font-mono text-xs">{formatInr(activeOrder.total_amount)} paid</p>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-inverse-on-surface/75">No active order. Your next confirmed order will appear here.</p>
+          )}
+        </article>
+
+        <article className="rounded-md border border-outline-variant bg-surface-container-lowest p-5">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent-text">Monthly dining spending</p>
+          {loadingOrderHistory && !orderHistory ? (
+            <p className="mt-3 text-sm text-on-surface-variant">Loading monthly spending...</p>
+          ) : orderHistoryError && !orderHistory ? (
+            <p className="mt-3 text-sm text-error">Spending unavailable right now.</p>
+          ) : (
+            <>
+              <p className="mt-3 font-headline text-3xl text-on-surface tabular-nums">
+                {formatInr(totalSpent)}
+                {budgetSummary.configuredBudget !== null && (
+                  <span className="text-base text-on-surface-variant">
+                    {" "}of {formatInr(budgetSummary.configuredBudget)}
+                  </span>
+                )}
+              </p>
+              {budgetSummary.configuredBudget !== null && budgetSummary.progressPct !== null ? (
+                <>
+                  <div className="mt-4 h-2 overflow-hidden rounded-full bg-surface-container">
+                    <div className="h-full rounded-full bg-primary" style={{ width: `${budgetSummary.progressPct}%` }} />
+                  </div>
+                  <p className="mt-2 text-xs text-on-surface-variant">
+                    {budgetSummary.overBy !== null
+                      ? `Over budget by ${formatInr(budgetSummary.overBy)}`
+                      : `${formatInr(budgetSummary.remaining ?? 0)} remaining`}
+                    {" · "}
+                    {countedOrders} {countedOrders === 1 ? "order" : "orders"} this month
+                  </p>
+                </>
+              ) : (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
+                  <span>
+                    No budget configured · {countedOrders} {countedOrders === 1 ? "order" : "orders"} this month
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onOpenPreferences}
+                    className="font-bold text-primary hover:underline cursor-pointer"
+                  >
+                    Set budget
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </article>
+
+        <article className="rounded-md border border-outline-variant bg-surface-container-lowest p-5">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-accent-text">Your kitchen guide</p>
+          <h2 className="mt-3 font-headline text-2xl text-on-surface">
+            {featured[0]?.name ?? "Explore nearby kitchens"}
+          </h2>
+          <p className="mt-1 text-sm text-on-surface-variant">
+            {featured[0] ? `${featured[0].cuisine} · ${featured[0].rating.toFixed(1)}★` : "Live kitchens in your city"}
+          </p>
+          {featured[0] && (
+            <button type="button" onClick={() => onSelectRestaurant(featured[0])} className="mt-4 text-sm font-bold text-primary hover:underline cursor-pointer">
+              Browse kitchen →
+            </button>
+          )}
+        </article>
+      </section>
+      ) : (
+        <section className="rounded-md border border-outline-variant bg-surface-container-low p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-headline text-xl text-on-surface">Ready to order with Genie?</p>
+            <p className="text-sm text-on-surface-variant">
+              Browse kitchens and menus freely, or sign in to save dietary preferences, manage your cart, and place orders.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRequireAuth}
+            className="shrink-0 rounded-full bg-primary px-5 py-2 text-sm font-bold text-on-primary hover:bg-primary-container cursor-pointer"
+          >
+            Sign in / Create account
+          </button>
+        </section>
+      )}
 
       {/* Open kitchens in user's city */}
       <section className="space-y-5">

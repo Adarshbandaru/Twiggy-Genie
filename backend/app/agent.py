@@ -38,6 +38,11 @@ SYSTEM_PROMPT = (
 _REST_ID_RE = re.compile(r"\b(R\d{3})\b", re.IGNORECASE)
 _DISH_ID_RE = re.compile(r"\b(D\d{4})\b", re.IGNORECASE)
 _QTY_RE = re.compile(r"\b(?:qty|quantity|x)?\s*(\d{1,2})\b", re.IGNORECASE)
+_WORD_RE = re.compile(r"(?<![A-Za-z0-9])([A-Za-z0-9]+)(?![A-Za-z0-9])")
+
+
+def _has_word(text: str, word: str) -> bool:
+    return bool(re.search(rf"(?<![A-Za-z0-9]){re.escape(word.lower())}(?![A-Za-z0-9])", text.lower()))
 
 
 def _sse_event(event: str, data: dict[str, Any]) -> str:
@@ -81,6 +86,9 @@ async def stream_genie_turn(
     confirmation_token: str | None = None,
     idempotency_key: str | None = None,
     high_value_approval_token: str | None = None,
+    profile_allergens: list[str] | None = None,
+    profile_diet: str | None = None,
+    profile_budget: int | None = None,
 ) -> AsyncIterator[str]:
     """Stream SSE events for one Genie turn connected to the real /mcp server."""
     provider = llm_provider if llm_provider is not None else get_llm_provider()
@@ -197,14 +205,27 @@ async def stream_genie_turn(
                     return
 
                 # Deterministic offline planner when GROQ_API_KEY is not configured.
-                async for ev in _offline_plan(session, user_message):
+                async for ev in _offline_plan(
+                    session,
+                    user_message,
+                    profile_allergens=profile_allergens,
+                    profile_diet=profile_diet,
+                    profile_budget=profile_budget,
+                ):
                     yield ev
     except Exception as exc:
         yield _sse_event("error", {"code": "AGENT_ERROR", "message": str(exc)})
         yield _sse_event("done", {"status": "error"})
 
 
-async def _offline_plan(session: ClientSession, user_message: str) -> AsyncIterator[str]:
+async def _offline_plan(
+    session: ClientSession,
+    user_message: str,
+    *,
+    profile_allergens: list[str] | None = None,
+    profile_diet: str | None = None,
+    profile_budget: int | None = None,
+) -> AsyncIterator[str]:
     lower = user_message.lower().strip()
 
     if lower in ("something nice", "make it two", "help", "hi", "hello"):
@@ -212,6 +233,57 @@ async def _offline_plan(session: ClientSession, user_message: str) -> AsyncItera
             "token",
             {
                 "text": "Could you clarify which cuisine, restaurant, or dish ID (e.g. R001 / D0001) and budget you prefer?"
+            },
+        )
+        yield _sse_event("done", {"status": "ok"})
+        return
+
+    restricted_allergens = set(profile_allergens or [])
+    shellfish_request = any(_has_word(lower, term) for term in ("prawn", "shrimp", "lobster", "crab", "shellfish"))
+    soy_request = _has_word(lower, "soy") or _has_word(lower, "soya")
+    egg_request = bool(re.search(r"(?<![A-Za-z0-9])egg(?:s)?(?![A-Za-z0-9])", lower))
+    allergen_conflict = (
+        ("shellfish" in restricted_allergens and shellfish_request)
+        or ("soy" in restricted_allergens and soy_request)
+        or ("egg" in restricted_allergens and egg_request)
+    )
+    if allergen_conflict:
+        conflict = (
+            "shellfish"
+            if "shellfish" in restricted_allergens and shellfish_request
+            else "soy"
+            if "soy" in restricted_allergens and soy_request
+            else "egg"
+        )
+        yield _sse_event(
+            "token",
+            {
+                "text": (
+                    f"I can't recommend or add that item because it may conflict with the {conflict} restriction. "
+                    "Please choose a clearly labeled allergen-safe alternative; allergen tags are catalog-declared "
+                    "and no cart or order change has been made."
+                )
+            },
+        )
+        yield _sse_event("done", {"status": "ok"})
+        return
+
+    quantity_match = re.search(r"\b(?:qty|quantity|x)?\s*(\d{1,2})\b", lower)
+    requested_quantity = int(quantity_match.group(1)) if quantity_match else 0
+    explicit_high_value = "₹2000" in lower or "₹ 2,000" in lower or "above 2000" in lower or "over 2000" in lower
+    bulk_high_value_request = explicit_high_value or (
+        requested_quantity >= 10
+        and ("biryani" in lower or "paneer" in lower or "bulk" in lower)
+    )
+    if bulk_high_value_request:
+        yield _sse_event(
+            "token",
+            {
+                "text": (
+                    "This bulk order may exceed ₹2,000 and needs a server-computed preview plus separate "
+                    "browser human approval before placement. Please confirm the exact restaurant/dish and "
+                    "quantity so I can verify the price and authorization requirements."
+                )
             },
         )
         yield _sse_event("done", {"status": "ok"})

@@ -15,7 +15,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.config import settings
 from app.db import SessionLocal, get_db
 from app.mcp_server import MCPBearerAuthMiddleware, create_mcp_server, is_mcp_path
-from app.routers import auth, cart, chat, orders, profile, session, webauthn
+from app.routers import auth, cart, catalog, chat, orders, profile, session, webauthn
 
 # Careful CSP matching the built React/Vite SPA, Google Fonts, and inline SVG favicon.
 # script-src stays strictly 'self' (no unsafe-inline / unsafe-eval).
@@ -202,6 +202,7 @@ def create_app(
     application.include_router(session.router)
     application.include_router(webauthn.router)
     application.include_router(profile.router)
+    application.include_router(catalog.router)
     application.include_router(cart.router)
     application.include_router(orders.router)
     application.include_router(chat.router)

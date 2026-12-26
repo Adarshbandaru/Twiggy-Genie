@@ -32,9 +32,10 @@ interface AuthGateProps {
   theme: ThemeMode;
   onToggleTheme: (origin?: ThemeOrigin) => void;
   onAuthenticated: (payload: AuthSuccessPayload) => void;
+  onContinueAsGuest?: () => void;
 }
 
-export function AuthGate({ theme, onToggleTheme, onAuthenticated }: AuthGateProps) {
+export function AuthGate({ theme, onToggleTheme, onAuthenticated, onContinueAsGuest }: AuthGateProps) {
   const [mode, setMode] = useState<"login" | "register">("register");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -99,9 +100,15 @@ export function AuthGate({ theme, onToggleTheme, onAuthenticated }: AuthGateProp
             Twiggy Genie
           </span>
           <div className="flex items-center gap-2.5">
-            <span className="hidden sm:inline-flex rounded-full border border-outline-variant bg-surface-container-low px-3 py-1 text-xs font-bold text-on-surface-variant">
-              Culinary concierge
-            </span>
+            {onContinueAsGuest && (
+              <button
+                type="button"
+                onClick={onContinueAsGuest}
+                className="rounded-full border border-outline-variant bg-surface-container-low px-3.5 py-1.5 text-xs font-bold text-on-surface hover:bg-surface-container cursor-pointer"
+              >
+                Browse as guest
+              </button>
+            )}
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
           </div>
         </div>

@@ -35,7 +35,6 @@
 
 | ID | Screen / Area | Reproduction Steps | Expected | Actual | Root Cause | Recommended Fix |
 |---|---|---|---|---|---|---|
-| **DEF-P2-002** | Orders / History (`ORD-002`) | Place order → reload browser → click `Orders` | Show past & active orders from DB | Shows `"No active order"` | No `GET /api/orders` list endpoint or history UI | Add read-only `GET /api/orders` + order list selector in `OrderTrackingScreen.tsx` |
 | **DEF-P2-003** | Checkout / Addresses (`ADDR-002`) | Try to add/edit/delete/select a delivery address in the UI | Manage saved addresses before checkout | Single default address modal exists (`Set delivery address`); multi-address list/edit/delete UI still absent | Frontend only uses `POST /api/addresses` + `GET /api/addresses` | Add multi-address list/edit/delete UI in `AddressLocationPicker` / modal if needed |
 | **DEF-P2-005** | App / Error Boundary (`TECH-004`) | Unhandled runtime render error in any React screen | Graceful fallback UI with retry | Uncaught React exception unmounts app root | No React `ErrorBoundary` component | Wrap `<div key={screen}>` in a minimal class `ErrorBoundary` |
 | **DEF-P2-006** | Auth / Reload UX (`AUTH-006`) | Sign in → press F5 reload | Either keep session cleanly or explain clearly | Immediately returns to `AuthGate` | `mcpToken` intentionally kept in-memory only (security rule: never persist bearer tokens in `localStorage`) | Keep security rule; optionally add cookie-backed session notice or re-issue scoped token via `GET /api/session/me` flow in future |
@@ -47,6 +46,7 @@
 | **DEF-P2-F01** | Rapid-click race lock missing for cart mutations (`CART-010`) | **FIXED & VERIFIED** (`cartBusyRef` + disabled controls + DB row locks) |
 | **DEF-P2-F02** | Menu sticky `"Your selection"` aside read-only (`CART-007`) | **FIXED & VERIFIED** (compact `−`, qty, `+`, `Remove` controls added) |
 | **DEF-P2-F03** | Explore lacked text search & sort dropdown (`EXPL-001`, `EXPL-003`) | **FIXED & VERIFIED** (search box, 4 sort modes, `Clear filters` button, live E2E) |
+| **DEF-P2-F04** | Past and active order history unavailable after reload (`ORD-002`) | **FIXED & VERIFIED** (scoped `GET /api/orders` and `GET /api/orders/{id}`, paginated history/detail UI, live empty-state E2E) |
 | **DEF-P2-001** | Hardcoded Bengaluru registration address (`100 MG Road`, `12.9716, 77.5946`) for all cities (`ADDR-003`) | **FIXED & VERIFIED** (`AddressLocationPicker`, `res.ok` checks, incomplete-address preview lock, `test_address_and_eta.py`, `address.test.mjs`, live Mumbai E2E) |
 | **DEF-P2-004** | Missing Profile / Preferences Editor UI (`PROF-002`, `DIET-003`) & bloated single-form registration | **FIXED & VERIFIED** (Email+password Step 1, skippable Step 2 `OnboardingPreferences`, Account menu `"Dietary preferences"`, `PATCH /api/profile` city support, `66/66` backend, live E2E) |
 
@@ -56,6 +56,6 @@
 
 | ID | Area | Issue | Recommended Fix |
 |---|---|---|---|
-| **DEF-P3-001** | Accessibility (`UX-003`) | Chrome DevTools reports 4 form inputs missing `id`/`name` (e.g., `DiscoveryScreen.tsx` search & sort) | Add explicit `id`/`name` attributes |
+| **DEF-P3-001** | Accessibility (`UX-003`) | Discovery search and sort controls lacked explicit `id`/`name` attributes | **FIXED** (`discovery-search`, `restaurant_search`, `discovery-sort`, `restaurant_sort`) |
 | **DEF-P3-002** | Responsive QA (`TECH-001`) | Stage 2 matrix covered `40/80` screen × theme × viewport slots (`0 FAIL`, `40 NOT TESTED`) | Capture remaining 40 slots in Stage 5 |
 | **DEF-P3-003** | Deployment (`REL-001`) | Production Docker image built prior to `/api/cart` addition; needs rebuild & smoke check before launch | Rebuild root `Dockerfile` and smoke-test `/api/cart` in Stage 6/7 |

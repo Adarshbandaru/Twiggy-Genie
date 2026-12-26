@@ -2,16 +2,19 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { validateDeliveryAddressDraft, type DeliveryAddressDraft } from "./addressValidation";
 import { AddressLocationPicker } from "./components/AddressLocationPicker";
 import { AuthGate, type AuthSuccessPayload } from "./components/AuthGate";
+import { McpSetupCard } from "./components/McpSetupCard";
 import { OnboardingPreferences } from "./components/OnboardingPreferences";
+import { MobileFloatingCartBar, PersistentCartPanel } from "./components/PersistentCartSidebar";
 import { BackHeader, ShellHeader } from "./components/ShellHeader";
 import { pushToast, ToastStack, type ToastItem, type ToastTone } from "./components/UiPrimitives";
 import { callMcpTool } from "./mcpClient";
 import { ActiveCartScreen } from "./screens/ActiveCartScreen";
-import { DiscoveryScreen } from "./screens/DiscoveryScreen";
+import { DiscoveryScreen, type ExploreFilterParams } from "./screens/DiscoveryScreen";
 import { GenieConversationScreen } from "./screens/GenieConversationScreen";
 import { HighValueApprovalScreen } from "./screens/HighValueApprovalScreen";
 import { OrderPreviewScreen } from "./screens/OrderPreviewScreen";
 import { OrderTrackingScreen } from "./screens/OrderTrackingScreen";
+import { OrderHistoryScreen } from "./screens/OrderHistoryScreen";
 import { RestaurantMenuScreen } from "./screens/RestaurantMenuScreen";
 import { WelcomeScreen } from "./screens/WelcomeScreen";
 import {
@@ -24,6 +27,7 @@ import {
   type MenuDish,
   type MenuResponse,
   type OrderPreview,
+  type OrderHistoryPage,
   type OrderView,
   type RestaurantSummary,
   type ToolEvent,
@@ -77,6 +81,10 @@ export function App() {
   const [prefsModalMode, setPrefsModalMode] = useState<"onboarding" | "edit" | null>(null);
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsError, setPrefsError] = useState("");
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [guestCity, setGuestCity] = useState("Bengaluru");
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [mcpSetupOpen, setMcpSetupOpen] = useState(false);
 
   // Navigation & toast queue state
   const [screen, setScreen] = useState<AppScreen>("welcome");
@@ -124,23 +132,40 @@ export function App() {
   const [order, setOrder] = useState<OrderView | null>(null);
   const [refreshingOrder, setRefreshingOrder] = useState(false);
   const [cancellingOrder, setCancellingOrder] = useState(false);
+  const [orderHistory, setOrderHistory] = useState<OrderHistoryPage | null>(null);
+  const [loadingOrderHistory, setLoadingOrderHistory] = useState(false);
+  const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
+  const [orderHistoryError, setOrderHistoryError] = useState("");
+  const [orderDetail, setOrderDetail] = useState<OrderView | null>(null);
+  const [loadingOrderDetail, setLoadingOrderDetail] = useState(false);
+  const orderDetailReqRef = useRef(0);
 
   const showError = useCallback((err: unknown, fallback: string) => {
     setBanner({ tone: "error", message: err instanceof Error ? err.message : fallback });
   }, []);
 
   const loadRestaurants = useCallback(
-    async (token: string, city: string, filters?: { cuisine?: string; maxPriceBand?: number }) => {
+    async (city: string, filters?: ExploreFilterParams) => {
       setLoadingRestaurants(true);
       try {
-        const res = await callMcpTool<{ restaurants: RestaurantSummary[] }>(token, "search_restaurants", {
-          city,
-          open_only: true,
-          limit: 30,
-          ...(filters?.cuisine ? { cuisine: filters.cuisine } : {}),
-          ...(filters?.maxPriceBand ? { max_price_band: filters.maxPriceBand } : {}),
+        const params = new URLSearchParams({ city, open_only: "true", limit: "30" });
+        if (filters?.cuisine) params.set("cuisine", filters.cuisine);
+        if (filters?.maxPriceBand !== undefined) params.set("max_price_band", String(filters.maxPriceBand));
+        if (filters?.minRating !== undefined) params.set("min_rating", String(filters.minRating));
+        if (filters?.maxEtaMinutes !== undefined) params.set("max_eta_minutes", String(filters.maxEtaMinutes));
+        if (filters?.maxDishPrice !== undefined) params.set("max_dish_price", String(filters.maxDishPrice));
+        if (filters?.spice) params.set("spice", filters.spice);
+        if (filters?.q) params.set("q", filters.q);
+        if (filters?.sortBy) params.set("sort_by", filters.sortBy);
+
+        const res = await fetch(`/api/catalog/restaurants?${params.toString()}`, {
+          credentials: "include",
         });
-        setRestaurants(res.restaurants || []);
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data) {
+          throw new Error(extractError(data, "Failed to load restaurants"));
+        }
+        setRestaurants((data.restaurants as RestaurantSummary[]) || []);
       } catch (err) {
         showError(err, "Failed to load restaurants");
       } finally {
@@ -149,6 +174,19 @@ export function App() {
     },
     [showError],
   );
+
+  const loadLatestConversation = useCallback(async () => {
+    try {
+      const res = await fetch("/api/chat/conversations/latest", { credentials: "include" });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (data && Array.isArray(data.messages)) {
+        setMessages(data.messages as ChatBubble[]);
+      }
+    } catch {
+      // Non-fatal: keep empty chat if history load fails
+    }
+  }, []);
 
   const refreshCart = useCallback(
     async (token: string) => {
@@ -165,14 +203,28 @@ export function App() {
     [showError],
   );
 
+  const activeCity = profile?.city ?? guestCity;
+
+  useEffect(() => {
+    void loadRestaurants(activeCity);
+  }, [activeCity, loadRestaurants]);
+
   useEffect(() => {
     if (bearerToken && profile) {
-      void loadRestaurants(bearerToken, profile.city);
       void refreshCart(bearerToken);
+      void handleLoadOrderHistory();
+      void loadLatestConversation();
     }
-  }, [bearerToken, profile, loadRestaurants, refreshCart]);
+  }, [bearerToken, profile, refreshCart, loadLatestConversation]);
+
+  useEffect(() => {
+    if (screen === "history" && bearerToken) {
+      void handleLoadOrderHistory();
+    }
+  }, [screen, bearerToken]);
 
   function handleAuthenticated(payload: AuthSuccessPayload) {
+    setAuthModalOpen(false);
     setUserId(payload.userId);
     setUserEmail(payload.email);
     setProfile(payload.profile);
@@ -372,20 +424,30 @@ export function App() {
     setHvReview(null);
     setReplaceConflict(null);
     setOrder(null);
+    setOrderHistory(null);
+    setOrderDetail(null);
+    setOrderHistoryError("");
+    orderDetailReqRef.current += 1;
+    setMobileCartOpen(false);
+    setMcpSetupOpen(false);
+    setAuthModalOpen(false);
     setBanner(null);
     setScreen("welcome");
   }
 
   async function openRestaurantMenu(restaurant: RestaurantSummary) {
-    if (!bearerToken) return;
     setScreen("menu");
     setLoadingMenu(true);
     setBanner(null);
     try {
-      const res = await callMcpTool<MenuResponse>(bearerToken, "get_menu", {
-        restaurant_id: restaurant.id,
+      const res = await fetch(`/api/catalog/restaurants/${encodeURIComponent(restaurant.id)}/menu`, {
+        credentials: "include",
       });
-      setMenu(res);
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        throw new Error(extractError(data, "Failed to load restaurant menu"));
+      }
+      setMenu(data as MenuResponse);
     } catch (err) {
       showError(err, "Failed to load restaurant menu");
     } finally {
@@ -621,8 +683,11 @@ export function App() {
             setCart(payload as unknown as CartView);
             invalidatePreview();
           } else if (eventType === "preview" || eventType === "order_preview") {
-            setPreview(payload as unknown as OrderPreview);
-            setScreen("preview");
+            const nextPreview = payload as unknown as OrderPreview;
+            setPreview(nextPreview);
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantId ? { ...m, preview: nextPreview } : m)),
+            );
           } else if (eventType === "order_update" || eventType === "order_placed") {
             setOrder(payload as unknown as OrderView);
             setPreview(null);
@@ -639,6 +704,49 @@ export function App() {
     } finally {
       setStreaming(false);
     }
+  }
+
+  async function handleResetConversation() {
+    setMessages([]);
+    if (!csrfToken) return;
+    await fetch("/api/chat/conversations/reset", {
+      method: "POST",
+      credentials: "include",
+      headers: { "X-CSRF-Token": csrfToken },
+    }).catch(() => undefined);
+  }
+
+  async function handleConfirmInlinePreview(target: OrderPreview) {
+    if (!bearerToken) return;
+    if (target.requires_high_value_approval) {
+      setPreview(target);
+      await openHighValueApproval(target);
+      return;
+    }
+    setPlacingOrder(true);
+    setBanner(null);
+    try {
+      const placed = await callMcpTool<OrderView>(bearerToken, "place_order", {
+        confirmation_token: target.confirmation_token,
+        idempotency_key: `ui-${target.confirmation_id}`,
+      });
+      setOrder(placed);
+      setPreview(null);
+      setCart(null);
+      setMessages((prev) => prev.map((m) => (m.preview?.confirmation_id === target.confirmation_id ? { ...m, preview: undefined } : m)));
+      setScreen("tracking");
+      void handleLoadOrderHistory();
+      setBanner({ tone: "success", message: "Order placed and confirmed by server." });
+    } catch (err) {
+      showError(err, "Order placement failed");
+    } finally {
+      setPlacingOrder(false);
+    }
+  }
+
+  function handleDismissInlinePreview(bubbleId: string) {
+    setMessages((prev) => prev.map((m) => (m.id === bubbleId ? { ...m, preview: undefined } : m)));
+    setPreview(null);
   }
 
   async function handlePreviewOrder() {
@@ -679,6 +787,7 @@ export function App() {
       setPreview(null);
       setCart(null);
       setScreen("tracking");
+      void handleLoadOrderHistory();
       setBanner({ tone: "success", message: "Order placed and confirmed by server." });
     } catch (err) {
       showError(err, "Order placement failed");
@@ -687,13 +796,14 @@ export function App() {
     }
   }
 
-  async function openHighValueApproval() {
-    if (!preview) return;
+  async function openHighValueApproval(overridePreview?: OrderPreview) {
+    const target = overridePreview ?? preview;
+    if (!target) return;
     setScreen("approval");
     setLoadingReview(true);
     setBanner(null);
     try {
-      const res = await fetch(`/api/orders/confirmations/${preview.confirmation_id}/review`, {
+      const res = await fetch(`/api/orders/confirmations/${target.confirmation_id}/review`, {
         credentials: "include",
       });
       const data = await res.json().catch(() => null);
@@ -782,11 +892,78 @@ export function App() {
       setHvReview(null);
       setCart(null);
       setScreen("tracking");
+      void handleLoadOrderHistory();
       setBanner({ tone: "success", message: "High-value order approved via WebAuthn and placed." });
     } catch (err) {
       showError(err, "High-value approval cancelled or failed");
     } finally {
       setApprovingHv(false);
+    }
+  }
+
+  async function handleLoadOrderHistory() {
+    setLoadingOrderHistory(true);
+    setOrderHistoryError("");
+    try {
+      const res = await fetch("/api/orders?limit=20&offset=0", { credentials: "same-origin" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(extractError(data, "Could not load order history"));
+      setOrderHistory(data as OrderHistoryPage);
+    } catch (err) {
+      setOrderHistoryError(err instanceof Error ? err.message : "Could not load order history");
+    } finally {
+      setLoadingOrderHistory(false);
+    }
+  }
+
+  async function handleLoadMoreHistory() {
+    if (!orderHistory?.pagination.has_more || loadingMoreHistory) return;
+    setLoadingMoreHistory(true);
+    try {
+      const nextOffset = orderHistory.pagination.offset + orderHistory.pagination.count;
+      const res = await fetch(`/api/orders?limit=20&offset=${nextOffset}`, { credentials: "same-origin" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(extractError(data, "Could not load more orders"));
+      const page = data as OrderHistoryPage;
+      setOrderHistory({
+        orders: [...orderHistory.orders, ...page.orders],
+        pagination: page.pagination,
+      });
+    } catch (err) {
+      setOrderHistoryError(err instanceof Error ? err.message : "Could not load more orders");
+    } finally {
+      setLoadingMoreHistory(false);
+    }
+  }
+
+  async function handleOpenOrderDetails(orderId: string) {
+    const reqId = ++orderDetailReqRef.current;
+    setLoadingOrderDetail(true);
+    setOrderDetail(null);
+    try {
+      const res = await fetch(`/api/orders/${orderId}`, { credentials: "same-origin" });
+      const data = await res.json();
+      if (reqId !== orderDetailReqRef.current) return;
+      if (!res.ok) throw new Error(extractError(data, "Could not load order details"));
+      setOrderDetail(data as OrderView);
+    } catch (err) {
+      if (reqId !== orderDetailReqRef.current) return;
+      setOrderHistoryError(err instanceof Error ? err.message : "Could not load order details");
+    } finally {
+      if (reqId === orderDetailReqRef.current) {
+        setLoadingOrderDetail(false);
+      }
+    }
+  }
+
+  async function handleTrackHistoryOrder(orderId: string) {
+    if (!bearerToken) return;
+    try {
+      const tracked = await callMcpTool<OrderView>(bearerToken, "track_order", { order_id: orderId });
+      setOrder(tracked);
+      setScreen("tracking");
+    } catch (err) {
+      showError(err, "Could not open order tracking");
     }
   }
 
@@ -814,6 +991,7 @@ export function App() {
       });
       const updated = await callMcpTool<OrderView>(bearerToken, "track_order", { order_id: order.order_id });
       setOrder(updated);
+      void handleLoadOrderHistory();
       setBanner({ tone: "info", message: "Order cancelled." });
     } catch (err) {
       showError(err, "Order could not be cancelled");
@@ -822,12 +1000,21 @@ export function App() {
     }
   }
 
-  if (!bearerToken || !profile) {
+  const isAuthenticated = Boolean(bearerToken && profile);
+  const effectiveProfile: UserProfile = profile ?? {
+    city: guestCity,
+    diet: "nonveg",
+    allergens: [],
+    budget: null,
+  };
+
+  if (authModalOpen) {
     return (
       <AuthGate
         theme={theme}
         onToggleTheme={handleToggleTheme}
         onAuthenticated={handleAuthenticated}
+        onContinueAsGuest={() => setAuthModalOpen(false)}
       />
     );
   }
@@ -883,10 +1070,11 @@ export function App() {
         />
       ) : (
         <ShellHeader
+          isAuthenticated={isAuthenticated}
           theme={theme}
           onToggleTheme={handleToggleTheme}
           activeScreen={screen}
-          city={profile.city}
+          city={effectiveProfile.city}
           userEmail={userEmail}
           cartCount={cartCount}
           passkeyEnrolled={passkeyEnrolled}
@@ -894,6 +1082,9 @@ export function App() {
             setBanner(null);
             setScreen(next);
           }}
+          onChangeGuestCity={(nextCity) => setGuestCity(nextCity)}
+          onOpenAuth={() => setAuthModalOpen(true)}
+          onOpenMcpSetup={() => setMcpSetupOpen(true)}
           onOpenPreferences={() => {
             setPrefsError("");
             setPrefsModalMode("edit");
@@ -902,7 +1093,7 @@ export function App() {
             setAddressError("");
             setAddressDraft((prev) => ({
               ...prev,
-              city: profile.city,
+              city: effectiveProfile.city,
             }));
             setAddressSetupOpen(true);
           }}
@@ -912,53 +1103,104 @@ export function App() {
         />
       )}
 
-      <div key={screen} className="tg-screen-enter flex-1">
+      <div key={screen} className="tg-screen-enter flex-1 pb-16 lg:pb-0">
         {screen === "welcome" && (
           <WelcomeScreen
+            isAuthenticated={isAuthenticated}
             userEmail={userEmail}
-            profile={profile}
+            profile={effectiveProfile}
             restaurants={restaurants}
             loadingRestaurants={loadingRestaurants}
             hasConversation={messages.length > 0}
-            onAskGenie={(p) => void handleSendChat(p)}
+            onAskGenie={(p) => {
+              if (!isAuthenticated) {
+                setAuthModalOpen(true);
+                return;
+              }
+              void handleSendChat(p);
+            }}
             onOpenExplore={() => setScreen("explore")}
             onSelectRestaurant={(r) => void openRestaurantMenu(r)}
             onResumeGenie={() => setScreen("genie")}
+            onOpenPreferences={() => {
+              setPrefsError("");
+              setPrefsModalMode("edit");
+            }}
+            onRequireAuth={() => setAuthModalOpen(true)}
+            order={order}
+            orderHistory={orderHistory}
+            loadingOrderHistory={loadingOrderHistory}
+            orderHistoryError={orderHistoryError}
           />
         )}
 
         {screen === "genie" && (
           <GenieConversationScreen
-            profile={profile}
+            isAuthenticated={isAuthenticated}
+            profile={effectiveProfile}
             messages={messages}
             streaming={streaming}
             cart={cart}
+            defaultAddress={defaultAddress}
+            mutatingDishId={mutatingDishId}
+            clearingCart={clearingCart}
+            previewing={previewing}
+            placingOrder={placingOrder}
             onSendMessage={(t) => void handleSendChat(t)}
-            onNewConversation={() => setMessages([])}
+            onNewConversation={() => void handleResetConversation()}
             onOpenExplore={() => setScreen("explore")}
             onOpenCart={() => setScreen("cart")}
             onPreviewOrder={() => void handlePreviewOrder()}
+            onConfirmInlinePreview={(p) => void handleConfirmInlinePreview(p)}
+            onDismissInlinePreview={handleDismissInlinePreview}
+            onIncrementDish={(id) => void handleAddDishById(id)}
+            onDecrementDish={(id, qty) => void handleSetDishQuantity(id, Math.max(0, qty - 1))}
+            onRemoveDish={(id) => void handleRemoveDish(id)}
+            onOpenAddressSetup={() => {
+              setAddressError("");
+              setAddressSetupOpen(true);
+            }}
+            onRequireAuth={() => setAuthModalOpen(true)}
           />
         )}
 
         {screen === "explore" && (
           <DiscoveryScreen
-            profile={profile}
+            isAuthenticated={isAuthenticated}
+            profile={effectiveProfile}
             restaurants={restaurants}
             loading={loadingRestaurants}
-            onRefresh={(filters) => void loadRestaurants(bearerToken, profile.city, filters)}
+            cart={cart}
+            defaultAddress={defaultAddress}
+            mutatingDishId={mutatingDishId}
+            clearingCart={clearingCart}
+            previewing={previewing}
+            onRefresh={(filters) => void loadRestaurants(effectiveProfile.city, filters)}
             onSelectRestaurant={(r) => void openRestaurantMenu(r)}
             onAskGenieCompare={(p) => void handleSendChat(p)}
+            onIncrementDish={(id) => void handleAddDishById(id)}
+            onDecrementDish={(id, qty) => void handleSetDishQuantity(id, Math.max(0, qty - 1))}
+            onRemoveDish={(id) => void handleRemoveDish(id)}
+            onOpenCart={() => setScreen("cart")}
+            onPreviewOrder={() => void handlePreviewOrder()}
+            onOpenAddressSetup={() => {
+              setAddressError("");
+              setAddressSetupOpen(true);
+            }}
+            onRequireAuth={() => setAuthModalOpen(true)}
           />
         )}
 
         {screen === "menu" && (
           <RestaurantMenuScreen
+            isAuthenticated={isAuthenticated}
             menu={menu}
             loading={loadingMenu}
             cart={cart}
+            defaultAddress={defaultAddress}
             mutatingDishId={mutatingDishId}
             clearingCart={clearingCart}
+            previewing={previewing}
             replaceConflict={replaceConflict}
             onAddDish={(d) => void handleAddDish(d)}
             onIncrementDish={(id) => void handleAddDishById(id)}
@@ -967,6 +1209,12 @@ export function App() {
             onCancelReplaceConflict={() => setReplaceConflict(null)}
             onConfirmReplaceConflict={() => void handleConfirmReplaceConflict()}
             onOpenCart={() => setScreen("cart")}
+            onPreviewOrder={() => void handlePreviewOrder()}
+            onOpenAddressSetup={() => {
+              setAddressError("");
+              setAddressSetupOpen(true);
+            }}
+            onRequireAuth={() => setAuthModalOpen(true)}
           />
         )}
 
@@ -1015,6 +1263,26 @@ export function App() {
           />
         )}
 
+        {screen === "history" && (
+          <OrderHistoryScreen
+            history={orderHistory}
+            loading={loadingOrderHistory}
+            loadingMore={loadingMoreHistory}
+            error={orderHistoryError}
+            detail={orderDetail}
+            loadingDetail={loadingOrderDetail}
+            onRefresh={() => void handleLoadOrderHistory()}
+            onLoadMore={() => void handleLoadMoreHistory()}
+            onOpenDetails={(orderId) => void handleOpenOrderDetails(orderId)}
+            onCloseDetails={() => {
+              orderDetailReqRef.current += 1;
+              setLoadingOrderDetail(false);
+              setOrderDetail(null);
+            }}
+            onTrack={(orderId) => void handleTrackHistoryOrder(orderId)}
+          />
+        )}
+
         {screen === "tracking" && (
           <OrderTrackingScreen
             order={order}
@@ -1029,7 +1297,75 @@ export function App() {
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
-      {prefsModalMode && (
+      {isAuthenticated &&
+        screen !== "cart" &&
+        screen !== "preview" &&
+        screen !== "approval" && (
+          <MobileFloatingCartBar cart={cart} onOpenSheet={() => setMobileCartOpen(true)} />
+        )}
+
+      {mobileCartOpen && isAuthenticated && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-inverse-surface/60 lg:hidden">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Your cart"
+            className="max-h-[85dvh] w-full overflow-y-auto rounded-t-xl border-t border-outline-variant bg-surface-container-lowest p-4"
+          >
+            <div className="mb-2 flex items-center justify-between">
+              <span className="font-mono text-xs font-bold uppercase tracking-wider text-accent-text">
+                Active basket
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileCartOpen(false)}
+                className="rounded-full border border-outline-variant px-3 py-1 text-xs font-bold text-on-surface cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <PersistentCartPanel
+              isAuthenticated={isAuthenticated}
+              cart={cart}
+              defaultAddress={defaultAddress}
+              mutatingDishId={mutatingDishId}
+              clearingCart={clearingCart}
+              previewing={previewing}
+              onIncrementDish={(id) => void handleAddDishById(id)}
+              onDecrementDish={(id, qty) => void handleSetDishQuantity(id, Math.max(0, qty - 1))}
+              onRemoveDish={(id) => void handleRemoveDish(id)}
+              onOpenCart={() => {
+                setMobileCartOpen(false);
+                setScreen("cart");
+              }}
+              onPreviewOrder={() => {
+                setMobileCartOpen(false);
+                void handlePreviewOrder();
+              }}
+              onOpenAddressSetup={() => {
+                setMobileCartOpen(false);
+                setAddressError("");
+                setAddressSetupOpen(true);
+              }}
+              onRequireAuth={() => setAuthModalOpen(true)}
+            />
+          </div>
+        </div>
+      )}
+
+      {mcpSetupOpen && isAuthenticated && (
+        <McpSetupCard
+          mcpToken={bearerToken}
+          csrfToken={csrfToken}
+          onRegeneratedToken={(next) => {
+            setBearerToken(next);
+            setBanner({ tone: "success", message: "MCP token rotated. Prior MCP tokens revoked." });
+          }}
+          onClose={() => setMcpSetupOpen(false)}
+        />
+      )}
+
+      {prefsModalMode && profile && (
         <OnboardingPreferences
           profile={profile}
           isOnboarding={prefsModalMode === "onboarding"}
@@ -1047,26 +1383,30 @@ export function App() {
             aria-modal="true"
             aria-labelledby="address-setup-title"
             onSubmit={handleSaveAddressSetup}
-            className="w-full max-w-lg rounded-md border border-outline-variant bg-surface-container-lowest p-6 space-y-4"
+            className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest p-5 sm:p-6"
           >
-            <h2 id="address-setup-title" className="font-headline text-2xl font-medium text-on-surface">
-              Set delivery address
-            </h2>
-            <p className="text-sm text-on-surface-variant">
-              Provide your street address and coordinates so ETA and delivery routing are accurate.
-            </p>
-            {addressError && (
-              <div role="alert" className="rounded border border-error bg-error-container px-3 py-2 text-xs text-on-error-container">
-                {addressError}
-              </div>
-            )}
-            <AddressLocationPicker
-              draft={addressDraft}
-              onChange={setAddressDraft}
-              idPrefix="modal-addr"
-              disabled={savingAddress}
-            />
-            <div className="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+            <div className="shrink-0 space-y-2">
+              <h2 id="address-setup-title" className="font-headline text-2xl font-medium text-on-surface">
+                Set delivery address
+              </h2>
+              <p className="text-sm text-on-surface-variant">
+                Provide your street address and coordinates so ETA and delivery routing are accurate.
+              </p>
+              {addressError && (
+                <div role="alert" className="rounded border border-error bg-error-container px-3 py-2 text-xs text-on-error-container">
+                  {addressError}
+                </div>
+              )}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto py-3">
+              <AddressLocationPicker
+                draft={addressDraft}
+                onChange={setAddressDraft}
+                idPrefix="modal-addr"
+                disabled={savingAddress}
+              />
+            </div>
+            <div className="flex shrink-0 justify-end gap-2 border-t border-outline-variant pt-3">
               <button
                 type="button"
                 onClick={() => setAddressSetupOpen(false)}
