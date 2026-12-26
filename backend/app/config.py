@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     mcp_allowed_hosts: str = "127.0.0.1:*,localhost:*,backend:*"
     mcp_allowed_origins: str = "http://127.0.0.1:*,http://localhost:*"
     internal_mcp_url: str = "http://127.0.0.1:8000/mcp"
+    frontend_dist_dir: Path = Path("/app/frontend_dist")
     groq_api_key: str = ""
     groq_model: str = "llama-3.3-70b-versatile"
 
@@ -36,6 +37,50 @@ class Settings(BaseSettings):
 
     def parsed_mcp_allowed_origins(self) -> list[str]:
         return [o.strip() for o in self.mcp_allowed_origins.split(",") if o.strip()]
+
+    def validate_production_config(self) -> None:
+        """Fail fast if required production security settings are missing or unsafe.
+
+        Never prints or includes secret values in error messages.
+        """
+        if self.app_env.lower() != "production":
+            return
+
+        errors: list[str] = []
+        if not self.database_url.strip():
+            errors.append("DATABASE_URL must be set")
+        if not self.effective_cookie_secure():
+            errors.append("COOKIE_SECURE must be true in production")
+        if self.token_ttl_hours <= 0:
+            errors.append("TOKEN_TTL_HOURS must be positive")
+
+        browser_origins = self.parsed_browser_allowed_origins()
+        if not browser_origins:
+            errors.append("BROWSER_ALLOWED_ORIGINS must contain at least one explicit HTTPS origin")
+        if any("*" in o for o in browser_origins):
+            errors.append("BROWSER_ALLOWED_ORIGINS must not contain wildcard '*' when credentials are enabled")
+        if any(not o.startswith("https://") for o in browser_origins):
+            errors.append("BROWSER_ALLOWED_ORIGINS entries must use https:// in production")
+
+        if not self.webauthn_rp_id.strip():
+            errors.append("WEBAUTHN_RP_ID must be set")
+
+        webauthn_origins = self.parsed_webauthn_allowed_origins()
+        if not webauthn_origins:
+            errors.append("WEBAUTHN_ALLOWED_ORIGINS must contain at least one explicit HTTPS origin")
+        if any("*" in o for o in webauthn_origins):
+            errors.append("WEBAUTHN_ALLOWED_ORIGINS must not contain wildcard '*'")
+        if any(not o.startswith("https://") for o in webauthn_origins):
+            errors.append("WEBAUTHN_ALLOWED_ORIGINS entries must use https:// in production")
+
+        if not self.internal_mcp_url.startswith(("http://", "https://")):
+            errors.append("INTERNAL_MCP_URL must start with http:// or https://")
+
+        if not self.parsed_mcp_allowed_hosts():
+            errors.append("MCP_ALLOWED_HOSTS must contain at least one allowed host")
+
+        if errors:
+            raise ValueError("Invalid production configuration: " + "; ".join(errors))
 
 
 settings = Settings()

@@ -1,14 +1,16 @@
 import { FormEvent, useState } from "react";
-
-const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"];
-const DIETS = ["veg", "jain", "eggetarian", "nonveg"] as const;
-const ALLERGENS = ["dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut"];
+import type { ThemeMode, ThemeOrigin } from "../theme";
+import type { DeliveryAddress } from "../types";
+import { FoodImage } from "./FoodImage";
+import { ThemeToggle } from "./ThemeToggle";
 
 export interface AuthSuccessPayload {
   userId: string;
   email: string;
   csrfToken: string;
   mcpToken: string;
+  isNewAccount: boolean;
+  defaultAddress: DeliveryAddress | null;
   profile: {
     city: string;
     diet: "veg" | "jain" | "eggetarian" | "nonveg";
@@ -27,23 +29,17 @@ function extractError(data: unknown, fallback: string): string {
 }
 
 interface AuthGateProps {
+  theme: ThemeMode;
+  onToggleTheme: (origin?: ThemeOrigin) => void;
   onAuthenticated: (payload: AuthSuccessPayload) => void;
 }
 
-export function AuthGate({ onAuthenticated }: AuthGateProps) {
+export function AuthGate({ theme, onToggleTheme, onAuthenticated }: AuthGateProps) {
   const [mode, setMode] = useState<"login" | "register">("register");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [city, setCity] = useState("Bengaluru");
-  const [diet, setDiet] = useState<"veg" | "jain" | "eggetarian" | "nonveg">("veg");
-  const [budget, setBudget] = useState(1500);
-  const [allergens, setAllergens] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
-
-  function toggleAllergen(item: string) {
-    setAllergens((prev) => (prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]));
-  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -51,16 +47,11 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
     setSubmitting(true);
     try {
       const endpoint = mode === "register" ? "/api/auth/register" : "/api/auth/login-browser";
-      const body =
-        mode === "register"
-          ? { email: email.trim(), password, diet, allergens, city, budget: Number(budget) }
-          : { email: email.trim(), password };
-
       const res = await fetch(endpoint, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data) {
@@ -71,22 +62,15 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
       const mcpToken = data.mcp_token as string;
       const prof = data.profile as AuthSuccessPayload["profile"];
 
-      if (mode === "register") {
-        await fetch("/api/addresses", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${mcpToken}`,
-          },
-          body: JSON.stringify({
-            label: "Home",
-            address_line: "100 MG Road",
-            city: prof.city,
-            lat: 12.9716,
-            lng: 77.5946,
-            is_default: true,
-          }),
+      let defaultAddr: DeliveryAddress | null = null;
+      if (mode === "login") {
+        const listRes = await fetch("/api/addresses", {
+          headers: { Authorization: `Bearer ${mcpToken}` },
         });
+        if (listRes.ok) {
+          const listData = (await listRes.json().catch(() => [])) as DeliveryAddress[];
+          defaultAddr = listData.find((a) => a.is_default) ?? listData[0] ?? null;
+        }
       }
 
       onAuthenticated({
@@ -94,6 +78,8 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
         email: email.trim(),
         csrfToken: data.csrf_token as string,
         mcpToken,
+        isNewAccount: mode === "register",
+        defaultAddress: defaultAddr,
         profile: prof,
       });
       setPassword("");
@@ -107,39 +93,44 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
   return (
     <div className="min-h-screen bg-surface text-on-surface flex flex-col">
       <header className="border-b border-outline-variant bg-surface">
-        <div className="editorial-container flex h-16 items-center justify-between">
-          <span className="font-headline text-2xl font-medium tracking-tight text-primary">
+        <div className="editorial-container flex h-16 items-center justify-between gap-3">
+          <span className="font-headline text-2xl font-medium tracking-tight text-on-surface flex items-center gap-2">
+            <span className="inline-block h-2.5 w-2.5 rounded-full bg-accent-border" aria-hidden="true" />
             Twiggy Genie
           </span>
-          <span className="rounded-full border border-outline-variant bg-surface-container-low px-3 py-1 text-xs font-bold text-on-surface-variant">
-            Culinary concierge
-          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="hidden sm:inline-flex rounded-full border border-outline-variant bg-surface-container-low px-3 py-1 text-xs font-bold text-on-surface-variant">
+              Culinary concierge
+            </span>
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          </div>
         </div>
       </header>
 
-      <main className="editorial-container flex flex-1 items-center justify-center py-12">
+      <main className="editorial-container flex flex-1 items-center justify-center py-10 md:py-14">
         <div className="grid w-full max-w-4xl grid-cols-1 gap-8 md:grid-cols-12 md:items-center">
           <section className="md:col-span-6 space-y-4">
-            <p className="font-mono text-xs font-medium uppercase tracking-wider text-secondary">
-              Interactive session
+            <p className="font-mono text-xs font-medium uppercase tracking-wider text-accent-text">
+              {mode === "register" ? "Step 1 of 2 · Account creation" : "Welcome back"}
             </p>
             <h1 className="font-display text-4xl md:text-5xl font-medium leading-tight tracking-tight text-on-surface">
               Your table, curated with care.
             </h1>
             <p className="text-base text-on-surface-variant leading-relaxed">
-              Sign in with an interactive account to discover open kitchens, filter by dietary and allergen
-              metadata, and approve orders above ₹2,000 using a real WebAuthn passkey.
+              Create your account in seconds with just an email and password. Personalize dietary
+              preferences or add a delivery address whenever you&apos;re ready.
             </p>
-            <div className="overflow-hidden rounded border border-outline-variant">
-              <img
+            <div className="tg-card overflow-hidden rounded-md border border-outline-variant">
+              <FoodImage
                 src="/images/burma_khow_suey.jpg"
                 alt="Curated Burmese Khow Suey bowl"
-                className="h-44 w-full object-cover"
+                eager
+                className="aspect-[4/3] w-full object-cover"
               />
             </div>
           </section>
 
-          <section className="md:col-span-6 rounded border border-outline-variant bg-surface-container-lowest p-6">
+          <section className="tg-card md:col-span-6 rounded-md border border-outline-variant bg-surface-container-lowest p-6">
             <div className="mb-5 flex rounded-full border border-outline-variant bg-surface-container-low p-1">
               <button
                 type="button"
@@ -147,8 +138,11 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                   setMode("register");
                   setErrorMsg("");
                 }}
-                className={`flex-1 rounded-full py-2 text-sm font-bold transition-colors cursor-pointer ${mode === "register" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:text-on-surface"
-                  }`}
+                className={`flex-1 rounded-full py-2 text-sm font-bold transition-colors cursor-pointer ${
+                  mode === "register"
+                    ? "bg-primary text-on-primary"
+                    : "text-on-surface-variant hover:text-on-surface"
+                }`}
               >
                 Create account
               </button>
@@ -158,8 +152,11 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
                   setMode("login");
                   setErrorMsg("");
                 }}
-                className={`flex-1 rounded-full py-2 text-sm font-bold transition-colors cursor-pointer ${mode === "login" ? "bg-primary text-on-primary" : "text-on-surface-variant hover:text-on-surface"
-                  }`}
+                className={`flex-1 rounded-full py-2 text-sm font-bold transition-colors cursor-pointer ${
+                  mode === "login"
+                    ? "bg-primary text-on-primary"
+                    : "text-on-surface-variant hover:text-on-surface"
+                }`}
               >
                 Sign in
               </button>
@@ -174,136 +171,71 @@ export function AuthGate({ onAuthenticated }: AuthGateProps) {
               </div>
             )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <label htmlFor="auth-email" className="block space-y-1">
-            <span className="text-xs font-bold text-on-surface">Email address</span>
-            <input
-              id="auth-email"
-              name="email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="diner@example.com"
-              className="w-full rounded border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </label>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <label htmlFor="auth-email" className="block space-y-1">
+                <span className="text-xs font-bold text-on-surface">Email address</span>
+                <input
+                  id="auth-email"
+                  name="email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="diner@example.com"
+                  className="w-full rounded border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </label>
 
-          <label htmlFor="auth-password" className="block space-y-1">
-            <span className="text-xs font-bold text-on-surface">
-              Password {mode === "register" && <span className="font-normal text-on-surface-variant">(min 12 chars)</span>}
-            </span>
-            <input
-              id="auth-password"
-              name="password"
-              type="password"
-              required
-              minLength={mode === "register" ? 12 : 1}
-              autoComplete={mode === "register" ? "new-password" : "current-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </label>
+              <label htmlFor="auth-password" className="block space-y-1">
+                <span className="text-xs font-bold text-on-surface">
+                  Password{" "}
+                  {mode === "register" && (
+                    <span className="font-normal text-on-surface-variant">(min 12 chars)</span>
+                  )}
+                </span>
+                <input
+                  id="auth-password"
+                  name="password"
+                  type="password"
+                  required
+                  minLength={mode === "register" ? 12 : 1}
+                  autoComplete={mode === "register" ? "new-password" : "current-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full rounded border border-outline-variant bg-surface-container-lowest px-3 py-2 text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </label>
 
-          {mode === "register" && (
-            <>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label htmlFor="auth-city" className="block space-y-1">
-                  <span className="text-xs font-bold text-on-surface">City</span>
-                  <select
-                    id="auth-city"
-                    name="city"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    className="w-full rounded border border-outline-variant bg-surface-container-lowest px-2.5 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"
-                  >
-                    {CITIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-full bg-primary py-2.5 text-sm font-bold text-on-primary hover:bg-primary-container disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                {submitting
+                  ? "Authenticating..."
+                  : mode === "register"
+                    ? "Create account"
+                    : "Sign in"}
+              </button>
+            </form>
 
-                <label htmlFor="auth-diet" className="block space-y-1">
-                  <span className="text-xs font-bold text-on-surface">Diet</span>
-                  <select
-                    id="auth-diet"
-                    name="diet"
-                    value={diet}
-                    onChange={(e) => setDiet(e.target.value as typeof diet)}
-                    className="w-full rounded border border-outline-variant bg-surface-container-lowest px-2.5 py-2 text-sm text-on-surface focus:border-primary focus:outline-none"
-                  >
-                    {DIETS.map((d) => (
-                      <option key={d} value={d}>
-                        {d}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label htmlFor="auth-budget" className="block space-y-1">
-                  <span className="text-xs font-bold text-on-surface">Budget (₹)</span>
-                  <input
-                    id="auth-budget"
-                    name="budget"
-                    type="number"
-                    min={50}
-                    step={50}
-                    value={budget}
-                    onChange={(e) => setBudget(Number(e.target.value))}
-                    className="w-full rounded border border-outline-variant bg-surface-container-lowest px-2.5 py-2 font-mono text-sm text-on-surface tabular-nums focus:border-primary focus:outline-none"
-                  />
-                </label>
-              </div>
-
-              <div className="space-y-1.5">
-                <span className="text-xs font-bold text-on-surface">Allergens to exclude</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {ALLERGENS.map((a) => {
-                    const active = allergens.includes(a);
-                    return (
-                      <button
-                        key={a}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleAllergen(a)}
-                        className={`rounded-full px-3 py-1 text-xs font-bold transition-colors cursor-pointer border ${active
-                          ? "border-secondary bg-secondary-container text-on-secondary-container"
-                          : "border-outline-variant bg-surface-container-low text-on-surface-variant hover:bg-surface-container"
-                          }`}
-                      >
-                        {a}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </>
-          )}
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-full bg-primary py-2.5 text-sm font-bold text-on-primary hover:bg-primary-container disabled:opacity-60 transition-colors cursor-pointer"
-          >
-            {submitting
-              ? "Authenticating..."
-              : mode === "register"
-                ? "Create account & continue"
-                : "Sign in"}
-          </button>
-        </form>
-
-        <p className="mt-4 text-xs text-on-surface-variant leading-relaxed">
-          Protected by HttpOnly SameSite=Strict session cookies and CSRF tokens. MCP commerce tokens stay
-          in memory and cannot mint browser sessions or approve high-value orders.
-        </p>
-      </section>
+            <p className="mt-4 text-xs text-on-surface-variant">
+              {mode === "register" ? "Already have an account? " : "New to Twiggy Genie? "}
+              <button
+                type="button"
+                onClick={() => {
+                  setMode(mode === "register" ? "login" : "register");
+                  setErrorMsg("");
+                }}
+                className="font-bold text-primary hover:underline cursor-pointer"
+              >
+                {mode === "register" ? "Sign in" : "Create account"}
+              </button>
+            </p>
+          </section>
+        </div>
+      </main>
     </div>
-      </main >
-    </div >
   );
 }

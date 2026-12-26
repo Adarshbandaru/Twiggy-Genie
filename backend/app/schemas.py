@@ -1,3 +1,4 @@
+import math
 from typing import Any, Literal
 from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -7,6 +8,26 @@ POSTGRES_INT_MAX = 2_147_483_647
 ALLOWED_ALLERGENS = frozenset({"dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut"})
 ALLOWED_DIETS = frozenset({"veg", "jain", "eggetarian", "nonveg"})
 ALLOWED_CITIES = frozenset({"Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Pune", "Chennai"})
+CITY_COORDINATE_BOUNDS: dict[str, tuple[float, float, float, float]] = {
+    "Bengaluru": (12.80, 13.15, 77.45, 77.78),
+    "Mumbai": (18.85, 19.30, 72.75, 73.05),
+    "Delhi": (28.40, 28.90, 76.90, 77.38),
+    "Hyderabad": (17.25, 17.60, 78.30, 78.65),
+    "Pune": (18.40, 18.68, 73.70, 74.02),
+    "Chennai": (12.90, 13.25, 80.10, 80.40),
+}
+
+
+def validate_city_coordinates(city: str, lat: float, lng: float) -> None:
+    """Ensure (lat, lng) lies within the metro bounding box of the selected city."""
+    bounds = CITY_COORDINATE_BOUNDS.get(city)
+    if bounds is None:
+        raise ValueError(f"Unsupported city: {city}")
+    min_lat, max_lat, min_lng, max_lng = bounds
+    if not (min_lat <= lat <= max_lat and min_lng <= lng <= max_lng):
+        raise ValueError(
+            f"Coordinates ({lat}, {lng}) are outside the {city} delivery area"
+        )
 ALLOWED_CUISINES = frozenset(
     {"Biryani", "Chinese", "Desserts", "Healthy", "North Indian", "Seafood", "South Indian", "Street Food"}
 )
@@ -161,7 +182,17 @@ class ProfileUpdateRequest(BaseModel):
 
     diet: Literal["veg", "jain", "eggetarian", "nonveg"] | None = None
     allergens: list[str] | None = None
+    city: str | None = None
     budget: int | None = Field(default=None, gt=0, le=POSTGRES_INT_MAX)
+
+    @field_validator("city")
+    @classmethod
+    def validate_city(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if value not in ALLOWED_CITIES:
+            raise ValueError(f"Unsupported city: {value}")
+        return value
 
     @field_validator("allergens")
     @classmethod
@@ -187,12 +218,32 @@ class AddressCreateRequest(BaseModel):
     lng: float = Field(ge=-180.0, le=180.0)
     is_default: bool = False
 
+    @field_validator("label", "address_line")
+    @classmethod
+    def validate_non_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be blank")
+        return cleaned
+
+    @field_validator("lat", "lng")
+    @classmethod
+    def validate_finite_coord(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("Coordinate must be finite")
+        return value
+
     @field_validator("city")
     @classmethod
     def validate_city(cls, value: str) -> str:
         if value not in ALLOWED_CITIES:
             raise ValueError(f"Unsupported city: {value}")
         return value
+
+    @model_validator(mode="after")
+    def validate_coords_within_city(self) -> "AddressCreateRequest":
+        validate_city_coordinates(self.city, self.lat, self.lng)
+        return self
 
 
 class AddressUpdateRequest(BaseModel):
@@ -204,6 +255,25 @@ class AddressUpdateRequest(BaseModel):
     lat: float | None = Field(default=None, ge=-90.0, le=90.0)
     lng: float | None = Field(default=None, ge=-180.0, le=180.0)
     is_default: bool | None = None
+
+    @field_validator("label", "address_line")
+    @classmethod
+    def validate_non_blank(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be blank")
+        return cleaned
+
+    @field_validator("lat", "lng")
+    @classmethod
+    def validate_finite_coord(cls, value: float | None) -> float | None:
+        if value is None:
+            return None
+        if not math.isfinite(value):
+            raise ValueError("Coordinate must be finite")
+        return value
 
     @field_validator("city")
     @classmethod

@@ -16,6 +16,7 @@ from app.schemas import (
     AddressUpdateRequest,
     ProfileResponse,
     ProfileUpdateRequest,
+    validate_city_coordinates,
 )
 
 router = APIRouter(prefix="/api", tags=["profile"])
@@ -79,6 +80,8 @@ def update_profile(
         auth.profile.diet = payload.diet
     if "allergens" in fields and payload.allergens is not None:
         auth.profile.allergens = list(payload.allergens)
+    if "city" in fields and payload.city is not None:
+        auth.profile.city = payload.city
     if "budget" in fields:
         auth.profile.budget = payload.budget
     db.commit()
@@ -160,6 +163,15 @@ def update_address(
                 setattr(address, attr, getattr(payload, attr))
         if "is_default" in fields and payload.is_default is not None:
             address.is_default = payload.is_default
+
+        try:
+            validate_city_coordinates(address.city, address.lat, address.lng)
+        except ValueError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail={"error": {"code": "VALIDATION_ERROR", "message": str(exc), "details": {}}},
+            ) from exc
 
         db.commit()
         db.refresh(address)

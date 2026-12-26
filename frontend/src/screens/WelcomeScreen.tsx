@@ -1,4 +1,5 @@
 import { FormEvent, useState } from "react";
+import { FoodImage } from "../components/FoodImage";
 import { pickCuisineImage, type RestaurantSummary, type UserProfile } from "../types";
 
 interface WelcomeScreenProps {
@@ -46,7 +47,7 @@ export function WelcomeScreen({
     <main className="editorial-container py-10 md:py-14 space-y-12">
       {/* Hero section — centered serif prompt + pill search + quick prompts */}
       <section className="mx-auto max-w-2xl text-center space-y-6">
-        <p className="font-mono text-xs uppercase tracking-wider text-secondary">
+        <p className="font-mono text-xs font-medium uppercase tracking-wider text-accent-text">
           {profile.city} · {profile.diet}
           {profile.allergens.length > 0 ? ` · Excluding ${profile.allergens.join(", ")}` : ""}
         </p>
@@ -134,13 +135,14 @@ export function WelcomeScreen({
                 key={r.id}
                 type="button"
                 onClick={() => onSelectRestaurant(r)}
-                className="group overflow-hidden rounded border border-outline-variant bg-surface-container-lowest text-left transition-colors hover:border-primary cursor-pointer flex flex-col"
+                className="tg-card group overflow-hidden rounded-md border border-outline-variant bg-surface-container-lowest text-left transition-colors hover:border-accent-border cursor-pointer flex flex-col"
               >
-                <div className="h-44 w-full overflow-hidden bg-surface-container">
-                  <img
+                <div className="aspect-[4/3] w-full overflow-hidden bg-surface-container">
+                  <FoodImage
                     src={pickCuisineImage(`${r.cuisine} ${r.name}`, idx)}
                     alt={`${r.name} — ${r.cuisine}`}
-                    className="h-full w-full object-cover"
+                    eager={idx === 0}
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
                 </div>
                 <div className="flex flex-1 flex-col gap-2 p-4">
@@ -148,11 +150,11 @@ export function WelcomeScreen({
                     <h3 className="font-headline text-2xl font-medium text-on-surface group-hover:text-primary">
                       {r.name}
                     </h3>
-                    <span className="shrink-0 font-mono text-xs font-medium text-on-surface-variant tabular-nums">
+                    <span className="shrink-0 font-mono text-xs font-medium text-accent-text tabular-nums">
                       {r.rating.toFixed(1)} ★
                     </span>
                   </div>
-                  <p className="text-xs font-bold uppercase tracking-wide text-secondary">
+                  <p className="text-xs font-bold uppercase tracking-wide text-accent-text">
                     {r.cuisine} · {"₹".repeat(r.price_band)}
                   </p>
                   <p className="line-clamp-2 text-sm text-on-surface-variant">

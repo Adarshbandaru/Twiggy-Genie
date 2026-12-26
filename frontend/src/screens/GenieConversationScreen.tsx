@@ -1,4 +1,5 @@
 import { FormEvent, useState } from "react";
+import { CollapsibleSection } from "../components/UiPrimitives";
 import { formatInr, type CartView, type ChatBubble, type UserProfile } from "../types";
 
 interface GenieConversationScreenProps {
@@ -38,7 +39,7 @@ export function GenieConversationScreen({
     <main className="editorial-container py-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Main conversation column */}
-        <section className="flex min-h-[70vh] flex-col rounded border border-outline-variant bg-surface-container-lowest lg:col-span-8">
+        <section className="tg-card flex min-h-[70vh] flex-col rounded-md border border-outline-variant bg-surface-container-lowest lg:col-span-8">
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant px-5 py-3.5">
             <div>
               <h1 className="font-headline text-2xl font-medium text-on-surface">
@@ -94,26 +95,36 @@ export function GenieConversationScreen({
                   </p>
 
                   {m.tools && m.tools.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {m.tools.map((t, idx) => (
-                        <span
-                          key={`${t.tool}-${idx}`}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
-                            t.isError
-                              ? "border-error bg-error-container text-on-error-container"
-                              : t.phase === "result"
-                                ? "border-success bg-success-container text-on-success-container"
-                                : "border-outline-variant bg-surface-container text-on-surface-variant"
-                          }`}
-                        >
-                          {t.tool}: {t.phase}
-                        </span>
-                      ))}
-                    </div>
+                    <CollapsibleSection title={`MCP tool activity (${m.tools.length})`}>
+                      <div className="flex flex-wrap gap-1.5">
+                        {m.tools.map((t, idx) => (
+                          <span
+                            key={`${t.tool}-${idx}`}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-mono text-[11px] ${
+                              t.isError
+                                ? "border-error bg-error-container text-on-error-container"
+                                : t.phase === "result"
+                                  ? "border-success bg-success-container text-on-success-container"
+                                  : "border-outline-variant bg-surface-container text-on-surface-variant"
+                            }`}
+                          >
+                            {t.tool}: {t.phase}
+                          </span>
+                        ))}
+                      </div>
+                    </CollapsibleSection>
                   )}
 
                   <div className="whitespace-pre-wrap text-sm leading-relaxed text-on-surface">
-                    {m.text || (streaming ? "Consulting kitchen catalog..." : "")}
+                    {m.text ||
+                      (streaming ? (
+                        <span className="inline-flex items-center gap-2 text-on-surface-variant">
+                          <span className="inline-block h-2 w-2 rounded-full bg-accent-border tg-pulse-dot" aria-hidden="true" />
+                          Consulting kitchen catalog...
+                        </span>
+                      ) : (
+                        ""
+                      ))}
                   </div>
                 </article>
               ))

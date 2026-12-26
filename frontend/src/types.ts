@@ -16,6 +16,17 @@ export interface UserProfile {
   budget: number | null;
 }
 
+export interface DeliveryAddress {
+  id: string;
+  user_id: string;
+  label: string;
+  address_line: string;
+  city: string;
+  lat: number;
+  lng: number;
+  is_default: boolean;
+}
+
 export interface RestaurantSummary {
   id: string;
   name: string;

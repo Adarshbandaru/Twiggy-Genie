@@ -11,6 +11,7 @@ from app.auth import AuthContext, get_current_auth
 from app.config import settings
 from app.db import get_db
 from app.llm import get_llm_provider
+from app.rate_limit import check_rate_limit
 from fastapi.security import HTTPAuthorizationCredentials
 from app.auth import bearer_scheme
 
@@ -42,7 +43,11 @@ async def chat_stream(
     _auth: AuthContext = Depends(get_current_auth),
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
 ) -> StreamingResponse:
-    """Stream Genie responses and visible MCP tool events via SSE."""
+    """Stream Genie responses and visible MCP tool events via SSE.
+
+    Rate-limited once per HTTP request (never per emitted SSE event).
+    """
+    check_rate_limit(f"chat:{_auth.user_id}", limit=30, window_seconds=60)
     mcp_url = settings.internal_mcp_url
     bearer_token = credentials.credentials.strip()
 

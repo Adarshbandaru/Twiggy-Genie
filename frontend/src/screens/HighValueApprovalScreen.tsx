@@ -40,7 +40,7 @@ export function HighValueApprovalScreen({
 
   return (
     <main className="editorial-container py-10">
-      <section className="mx-auto max-w-xl rounded border border-warning bg-surface-container-lowest p-6 sm:p-8 space-y-6">
+      <section className="tg-card mx-auto max-w-xl rounded-md border border-accent-border bg-surface-container-lowest p-6 sm:p-8 space-y-6">
         <header className="space-y-2 border-b border-outline-variant pb-4">
           <div className="inline-flex items-center gap-2 rounded-full bg-warning-container px-3 py-1 text-xs font-bold text-on-warning-container">
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">

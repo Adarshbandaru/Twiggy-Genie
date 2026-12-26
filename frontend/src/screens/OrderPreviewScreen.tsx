@@ -42,7 +42,7 @@ export function OrderPreviewScreen({
     <main className="editorial-container py-10">
       <div className="mx-auto max-w-2xl space-y-6">
         <header className="space-y-2 border-b border-outline-variant pb-4">
-          <p className="font-mono text-xs uppercase tracking-wider text-secondary">
+          <p className="font-mono text-xs font-medium uppercase tracking-wider text-accent-text">
             Order preview · Confirmation expires {new Date(preview.expires_at).toLocaleTimeString()}
           </p>
           <h1 className="font-display text-4xl font-medium text-on-surface">

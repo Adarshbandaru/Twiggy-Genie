@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AnimatedCheck } from "../components/UiPrimitives";
 import { formatInr, type OrderView } from "../types";
 
 const LIFECYCLE_STAGES = [
@@ -66,7 +67,9 @@ export function OrderTrackingScreen({
                 }`}
               >
                 <span
-                  className={`inline-block h-2 w-2 rounded-full ${isCancelled ? "bg-error" : "bg-success"}`}
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    isCancelled ? "bg-error" : order.status === "DELIVERED" ? "bg-success" : "bg-success tg-pulse-dot"
+                  }`}
                   aria-hidden="true"
                 />
                 {order.status}
@@ -83,7 +86,7 @@ export function OrderTrackingScreen({
           </header>
 
           {/* Vertical order status timeline */}
-          <div className="rounded border border-outline-variant bg-surface-container-lowest p-6 space-y-5">
+          <div className="tg-card rounded-md border border-outline-variant bg-surface-container-lowest p-6 space-y-5">
             <div className="flex items-center justify-between">
               <h2 className="font-headline text-2xl font-medium text-on-surface">
                 Order status timeline
@@ -111,7 +114,7 @@ export function OrderTrackingScreen({
                           : "border-outline-variant bg-surface-container-low text-on-surface-variant"
                       }`}
                     >
-                      {reached ? "✓" : idx + 1}
+                      {reached ? <AnimatedCheck /> : idx + 1}
                     </span>
                     <div className="flex-1">
                       <p className={`text-sm font-bold ${reached ? "text-on-surface" : "text-on-surface-variant"}`}>

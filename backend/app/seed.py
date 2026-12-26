@@ -6,11 +6,13 @@ Usage:
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 from pathlib import Path
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -114,11 +116,60 @@ def seed_database(db: Session, source_dir: Path | None = None) -> dict[str, int]
     return {"restaurants": len(restaurant_rows), "dishes": len(dish_rows)}
 
 
+def get_catalog_counts(db: Session) -> dict[str, int]:
+    """Return current restaurant and dish row counts without mutating data."""
+    rest_count = int(db.scalar(select(func.count()).select_from(Restaurant)) or 0)
+    dish_count = int(db.scalar(select(func.count()).select_from(Dish)) or 0)
+    return {"restaurants": rest_count, "dishes": dish_count}
+
+
+def ensure_catalog_seeded(db: Session, source_dir: Path | None = None) -> dict[str, int | str]:
+    """Controlled idempotent catalog initialization safe for production restarts.
+
+    - Already complete (120 restaurants, 3,000 dishes): skip writes completely.
+    - Empty (0, 0): seed once from immutable source JSON and verify exact counts.
+    - Partial/unexpected counts: fail closed instead of silently masking corruption.
+
+    Only touches catalog tables (restaurants, dishes); never modifies users, sessions,
+    carts, confirmations, approvals, or orders.
+    """
+    counts = get_catalog_counts(db)
+    if counts["restaurants"] == EXPECTED_RESTAURANT_COUNT and counts["dishes"] == EXPECTED_DISH_COUNT:
+        return {**counts, "action": "skipped"}
+
+    if counts["restaurants"] == 0 and counts["dishes"] == 0:
+        seed_database(db, source_dir=source_dir)
+        verified = get_catalog_counts(db)
+        if verified["restaurants"] != EXPECTED_RESTAURANT_COUNT or verified["dishes"] != EXPECTED_DISH_COUNT:
+            raise RuntimeError(
+                f"Catalog verification failed after seeding: expected "
+                f"({EXPECTED_RESTAURANT_COUNT}, {EXPECTED_DISH_COUNT}), got {verified}"
+            )
+        return {**verified, "action": "seeded"}
+
+    raise RuntimeError(
+        f"Unexpected partial catalog state: {counts}. Refusing automatic overwrite; "
+        f"expected (0, 0) or ({EXPECTED_RESTAURANT_COUNT}, {EXPECTED_DISH_COUNT})."
+    )
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Seed immutable Twiggy Genie catalog.")
+    parser.add_argument(
+        "--ensure-only",
+        action="store_true",
+        help="Seed only when catalog is empty; skip when 120/3000 already present; fail on partial state.",
+    )
+    args = parser.parse_args()
+
     logging.basicConfig(level=logging.INFO)
     with SessionLocal.begin() as db:
-        counts = seed_database(db)
-    logger.info("Seed complete: %s", counts)
+        if args.ensure_only:
+            result = ensure_catalog_seeded(db)
+            logger.info("Catalog ensure complete: %s", result)
+        else:
+            counts = seed_database(db)
+            logger.info("Seed complete: %s", counts)
 
 
 if __name__ == "__main__":

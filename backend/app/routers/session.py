@@ -42,10 +42,10 @@ class InteractiveRegisterRequest(BaseModel):
 
     email: str = Field(min_length=5, max_length=255)
     password: str = Field(min_length=12, max_length=200)
-    diet: Literal["veg", "jain", "eggetarian", "nonveg"]
-    allergens: list[str]
-    city: str
-    budget: int = Field(gt=0, le=POSTGRES_INT_MAX)
+    diet: Literal["veg", "jain", "eggetarian", "nonveg"] = "veg"
+    allergens: list[str] = Field(default_factory=list)
+    city: str = "Bengaluru"
+    budget: int | None = Field(default=None, gt=0, le=POSTGRES_INT_MAX)
 
     @field_validator("email")
     @classmethod

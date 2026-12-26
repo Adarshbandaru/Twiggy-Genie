@@ -18,6 +18,7 @@ import re
 from typing import Any
 from uuid import UUID
 
+from fastapi import HTTPException
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
@@ -28,6 +29,7 @@ from app.auth import AuthContext, AuthError, authenticate_bearer_token
 from app.commerce import CommerceError, CommerceService, MAX_QUANTITY_PER_DISH
 from app.config import settings
 from app.db import SessionLocal
+from app.rate_limit import check_rate_limit
 from app.schemas import ALLOWED_ALLERGENS, ALLOWED_CITIES, ALLOWED_CUISINES, ALLOWED_DIETS
 from app.services import CatalogService
 
@@ -83,6 +85,11 @@ async def _send_json_error(send: Send, status_code: int, code: str, message: str
     await send({"type": "http.response.body", "body": body})
 
 
+def is_mcp_path(path: str) -> bool:
+    """Return True strictly for /mcp and /mcp/... subpaths (never /mcp-evil)."""
+    return path == "/mcp" or path.startswith("/mcp/")
+
+
 class MCPBearerAuthMiddleware:
     """ASGI middleware authenticating every /mcp request before entering the MCP server."""
 
@@ -93,6 +100,10 @@ class MCPBearerAuthMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
+            return
+
+        if not is_mcp_path(scope.get("path", "")):
+            await _send_json_error(send, 404, "NOT_FOUND", "Not found")
             return
 
         raw_token = _extract_bearer_token(scope)
@@ -117,6 +128,18 @@ class MCPBearerAuthMiddleware:
             return
         finally:
             db.close()
+
+        # Apply per-user rate limit ONLY after bearer authentication succeeds.
+        try:
+            check_rate_limit(f"mcp:{auth_ctx.user_id}", limit=120, window_seconds=60)
+        except HTTPException:
+            await _send_json_error(
+                send,
+                429,
+                "RATE_LIMITED",
+                "Too many MCP requests; please retry shortly",
+            )
+            return
 
         reset_token = _current_auth_ctx.set(auth_ctx)
         try:

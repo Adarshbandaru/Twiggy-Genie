@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { FoodImage } from "../components/FoodImage";
 import { CaveatNotice, DietBadge } from "../components/UiPrimitives";
 import {
   formatInr,
@@ -14,8 +15,15 @@ interface RestaurantMenuScreenProps {
   menu: MenuResponse | null;
   loading: boolean;
   cart: CartView | null;
-  addingDishId: string | null;
+  mutatingDishId: string | null;
+  clearingCart: boolean;
+  replaceConflict: { dishId: string; dishName: string } | null;
   onAddDish: (dish: MenuDish) => void;
+  onIncrementDish: (dishId: string) => void;
+  onDecrementDish: (dishId: string, currentQty: number) => void;
+  onRemoveDish: (dishId: string) => void;
+  onCancelReplaceConflict: () => void;
+  onConfirmReplaceConflict: () => void;
   onOpenCart: () => void;
 }
 
@@ -23,11 +31,19 @@ export function RestaurantMenuScreen({
   menu,
   loading,
   cart,
-  addingDishId,
+  mutatingDishId,
+  clearingCart,
+  replaceConflict,
   onAddDish,
+  onIncrementDish,
+  onDecrementDish,
+  onRemoveDish,
+  onCancelReplaceConflict,
+  onConfirmReplaceConflict,
   onOpenCart,
 }: RestaurantMenuScreenProps) {
   const [selectedFilter, setSelectedFilter] = useState<MenuFilter>("all");
+  const cartBusy = Boolean(mutatingDishId) || clearingCart;
 
   const filterOptions: { id: MenuFilter; label: string }[] = [
     { id: "all", label: "All dishes" },
@@ -81,7 +97,7 @@ export function RestaurantMenuScreen({
         <div className="space-y-6 lg:col-span-8">
           <header className="space-y-3 border-b border-outline-variant pb-5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs text-secondary">{menu.restaurant_id}</span>
+              <span className="font-mono text-xs font-medium text-accent-text">{menu.restaurant_id}</span>
               <span
                 className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                   menu.is_open
@@ -134,12 +150,12 @@ export function RestaurantMenuScreen({
                 return (
                   <article
                     key={dish.id}
-                    className="flex flex-col gap-4 rounded border border-outline-variant bg-surface-container-lowest p-4 sm:flex-row"
+                    className="tg-card flex flex-col gap-4 rounded-md border border-outline-variant bg-surface-container-lowest p-4 transition-colors hover:border-accent-border sm:flex-row"
                   >
-                    <img
+                    <FoodImage
                       src={pickCuisineImage(dish.name, idx)}
                       alt={dish.name}
-                      className="h-28 w-full shrink-0 rounded-sm object-cover sm:h-28 sm:w-28"
+                      className="aspect-[4/3] w-full shrink-0 rounded-sm object-cover sm:h-28 sm:w-28 sm:aspect-square"
                     />
                     <div className="flex flex-1 flex-col gap-2">
                       <div className="flex items-start justify-between gap-3">
@@ -172,14 +188,14 @@ export function RestaurantMenuScreen({
                       <div className="mt-auto flex items-center justify-end pt-1">
                         <button
                           type="button"
-                          disabled={!menu.is_open || addingDishId === dish.id}
+                          disabled={!menu.is_open || cartBusy}
                           onClick={() => onAddDish(dish)}
                           className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-bold text-on-primary hover:bg-primary-container disabled:opacity-50 transition-colors cursor-pointer"
                         >
                           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                             add
                           </span>
-                          {addingDishId === dish.id ? "Adding..." : "Add to cart"}
+                          {mutatingDishId === dish.id ? "Adding..." : "Add to cart"}
                         </button>
                       </div>
                     </div>
@@ -202,11 +218,45 @@ export function RestaurantMenuScreen({
               <>
                 <ul className="divide-y divide-outline-variant text-sm">
                   {cart.items.map((item) => (
-                    <li key={item.dish_id} className="flex justify-between gap-3 py-2">
-                      <span className="text-on-surface">
-                        {item.quantity}x {item.dish_name}
-                      </span>
-                      <span className="font-mono tabular-nums">{formatInr(item.line_total)}</span>
+                    <li key={item.dish_id} className="space-y-2 py-2.5">
+                      <div className="flex justify-between gap-3">
+                        <span className="font-bold text-on-surface">{item.dish_name}</span>
+                        <span className="shrink-0 font-mono tabular-nums">{formatInr(item.line_total)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="inline-flex items-center gap-1 rounded-full border border-outline-variant bg-surface-container-lowest px-1 py-0.5">
+                          <button
+                            type="button"
+                            aria-label={`Decrease quantity of ${item.dish_name}`}
+                            disabled={cartBusy}
+                            onClick={() => onDecrementDish(item.dish_id, item.quantity)}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-on-surface hover:bg-surface-container disabled:opacity-40 cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <span className="min-w-[20px] text-center font-mono text-xs tabular-nums">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Increase quantity of ${item.dish_name}`}
+                            disabled={cartBusy || item.quantity >= 25}
+                            onClick={() => onIncrementDish(item.dish_id)}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-xs font-bold text-on-primary hover:bg-primary-container disabled:opacity-40 cursor-pointer"
+                          >
+                            +
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${item.dish_name} from cart`}
+                          disabled={cartBusy}
+                          onClick={() => onRemoveDish(item.dish_id)}
+                          className="text-xs font-bold text-error hover:underline disabled:opacity-40 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -226,6 +276,43 @@ export function RestaurantMenuScreen({
           </div>
         </aside>
       </div>
+
+      {/* Switch-restaurant confirmation modal */}
+      {replaceConflict && cart && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-inverse-surface/60 p-4">
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="replace-cart-title"
+            className="w-full max-w-md rounded-md border border-outline-variant bg-surface-container-lowest p-6 space-y-4"
+          >
+            <h2 id="replace-cart-title" className="font-headline text-2xl font-medium text-on-surface">
+              Replace cart items?
+            </h2>
+            <p className="text-sm text-on-surface-variant">
+              Your cart already has items from <strong>{cart.restaurant_name}</strong>. Replace it to add{" "}
+              <strong>{replaceConflict.dishName}</strong> from <strong>{menu.restaurant_name}</strong>?
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-outline-variant">
+              <button
+                type="button"
+                onClick={onCancelReplaceConflict}
+                className="rounded-full border border-outline-variant bg-surface-container-low px-4 py-2 text-sm font-bold text-on-surface hover:bg-surface-container cursor-pointer"
+              >
+                Keep current cart
+              </button>
+              <button
+                type="button"
+                disabled={cartBusy}
+                onClick={onConfirmReplaceConflict}
+                className="rounded-full bg-primary px-4 py-2 text-sm font-bold text-on-primary hover:bg-primary-container disabled:opacity-50 cursor-pointer"
+              >
+                Replace cart &amp; add
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

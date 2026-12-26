@@ -376,6 +376,73 @@ class CommerceService:
         self.db.flush()
         return self.view_cart(user_id, profile)
 
+    def set_cart_item_quantity(
+        self,
+        user_id: UUID,
+        profile: UserProfile,
+        dish_id: str,
+        quantity: int,
+    ) -> dict[str, Any]:
+        """Set exact quantity for an item in the authenticated user's cart.
+
+        Setting quantity=0 removes the item cleanly and clears restaurant_id when the cart empties.
+        """
+        if quantity < 0 or quantity > MAX_QUANTITY_PER_DISH:
+            raise CommerceError(
+                "VALIDATION_ERROR",
+                f"quantity must be between 0 and {MAX_QUANTITY_PER_DISH} per dish",
+            )
+
+        self._lock_user(user_id)
+        cart = self.db.scalar(select(Cart).where(Cart.user_id == user_id).with_for_update())
+        if cart is None:
+            raise CommerceError("NOT_FOUND", f"Dish '{dish_id}' is not in your cart")
+
+        cart_item = self.db.scalar(
+            select(CartItem)
+            .where(CartItem.cart_id == cart.id, CartItem.dish_id == dish_id)
+            .with_for_update()
+        )
+        if cart_item is None:
+            raise CommerceError("NOT_FOUND", f"Dish '{dish_id}' is not in your cart")
+
+        if quantity == 0:
+            self.db.delete(cart_item)
+            self.db.flush()
+            remaining = self.db.scalar(
+                select(CartItem.id).where(CartItem.cart_id == cart.id).limit(1)
+            )
+            if remaining is None:
+                cart.restaurant_id = None
+        else:
+            dish = self.db.get(Dish, dish_id)
+            if dish is None:
+                raise CommerceError("NOT_FOUND", f"Dish '{dish_id}' not found")
+            _check_dish_policy(dish, profile)
+            cart_item.quantity = quantity
+
+        self.db.flush()
+        return self.view_cart(user_id, profile)
+
+    def remove_cart_item(
+        self,
+        user_id: UUID,
+        profile: UserProfile,
+        dish_id: str,
+    ) -> dict[str, Any]:
+        """Remove a single dish from the authenticated user's cart."""
+        return self.set_cart_item_quantity(user_id, profile, dish_id, 0)
+
+    def clear_cart(self, user_id: UUID, profile: UserProfile) -> dict[str, Any]:
+        """Remove all items from the authenticated user's cart."""
+        self._lock_user(user_id)
+        cart = self.db.scalar(select(Cart).where(Cart.user_id == user_id).with_for_update())
+        if cart is not None:
+            self.db.execute(delete(CartItem).where(CartItem.cart_id == cart.id))
+            cart.restaurant_id = None
+            self.db.flush()
+        return self.view_cart(user_id, profile)
+
     def view_cart(self, user_id: UUID, profile: UserProfile) -> dict[str, Any]:
         cart = self.db.scalar(select(Cart).where(Cart.user_id == user_id))
         if cart is None:
